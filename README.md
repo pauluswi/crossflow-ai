@@ -1,6 +1,15 @@
 # CrossFlow AI
 
-CrossFlow AI is a local portfolio simulation of cross-border payment operations. It uses synthetic data and deterministic mocks; it does not move funds or connect to payment networks.
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
+![Mode: local simulation](https://img.shields.io/badge/mode-local%20simulation-blue)
+![Data: synthetic](https://img.shields.io/badge/data-synthetic-lightgrey)
+
+## Introduction
+
+CrossFlow AI is a portfolio project that demonstrates how an institutional cross-border payment can be initiated, reviewed, routed, and tracked through simulated settlement and reconciliation. Its initial corridors model Indonesia ↔ Europe (IDR/EUR) and Indonesia ↔ Singapore (IDR/SGD), including reverse directions.
+
+The project emphasizes a clear operations experience, deterministic payment rules, and explainable AI decision support. Its dashboard, payment workbench, and AI insights use synthetic seeded data and local mocks. AI recommendations are advisory; they do not approve or execute payments. This is a local simulation only: it does not move funds or connect to payment networks.
 
 ## Run locally
 
