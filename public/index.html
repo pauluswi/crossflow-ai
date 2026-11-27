@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb"><title>CrossFlow AI · Operations</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M6 10.5h12.2a5.8 5.8 0 0 1 0 11.6H14M26 21.5H13.8a5.8 5.8 0 0 1 0-11.6H18"/><path d="m8 8-2 2.5 2 2.5M24 19l2 2.5-2 2.5"/></svg></span><span class="brand-copy"><strong>crossflow</strong><small>PAYMENT OPERATIONS</small></span></a>
+      <div class="workspace-picker"><span class="workspace-icon">N</span><span><strong>Nusantara Bank</strong><small>Operations workspace</small></span><span class="chevron">⌄</span></div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav-group" aria-label="Main navigation">
+        <a class="nav-link active" href="#overview" data-page="overview"><span class="nav-icon">▦</span><span>Overview</span></a>
+        <a class="nav-link" href="#payments" data-page="payments"><span class="nav-icon">⇄</span><span>Payments</span><span class="nav-count">8</span></a>
+        <a class="nav-link" href="#approvals" data-page="approvals"><span class="nav-icon">◷</span><span>Approvals</span><span class="nav-count alert">12</span></a>
+        <a class="nav-link" href="#compliance" data-page="compliance"><span class="nav-icon">⬡</span><span>Compliance</span><span class="nav-count alert">4</span></a>
+        <a class="nav-link" href="#routing" data-page="routing"><span class="nav-icon">⌁</span><span>FX &amp; routing</span></a>
+        <a class="nav-link" href="#reconciliation" data-page="reconciliation"><span class="nav-icon">▤</span><span>Reconciliation</span><span class="nav-count">9</span></a>
+        <a class="nav-link" href="#operations" data-page="operations"><span class="nav-icon">◉</span><span>Operations cases</span></a>
+      </nav>
+      <div class="nav-label secondary-label">INTELLIGENCE</div>
+      <nav class="nav-group" aria-label="AI tools">
+        <a class="nav-link" href="#ai-insights" data-page="ai-insights"><span class="nav-icon ai-icon">✳</span><span>AI insights</span><span class="new-pill">NEW</span></a>
+        <a class="nav-link" href="#copilot" data-page="copilot"><span class="nav-icon">✧</span><span>Operations copilot</span></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="health-card"><span class="health-dot"></span><span><strong>All systems operational</strong><small>Local simulation environment</small></span><span class="health-more">···</span></div>
+        <a class="nav-link" href="#administration" data-page="administration"><span class="nav-icon">⚙</span><span>Administration</span></a>
+        <div class="profile"><div class="avatar">AR</div><span><strong>Aditya Rahman</strong><small>Payment operations</small></span><span class="chevron">⌄</span></div>
+      </div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button class="mobile-menu" id="menu-toggle" aria-label="Open navigation">☰</button><div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="crumb-current">Overview</strong></div>
+        <div class="top-actions"><span class="simulation-tag"><i></i> LOCAL SIMULATION</span><button class="icon-button" aria-label="Search">⌕</button><button class="icon-button notification" aria-label="Notifications">♧<i></i></button><div class="top-divider"></div><button class="date-control">◷ <span>Last 30 days</span><b>⌄</b></button></div>
+      </header>
+      <div class="page-content" id="page-content"><div class="loading">Loading workspace…</div></div>
+      <footer class="footer"><span>CrossFlow AI <b>·</b> Payment orchestration platform</span><span>All data is synthetic and simulated <b>·</b> v0.1.0</span></footer>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
