@@ -7,10 +7,10 @@ CrossFlow AI is a local portfolio simulation of cross-border payment operations.
 Requirements: Node.js 20 or newer. No package installation or external services are needed.
 
 ```sh
-npm start
+./demo.sh
 ```
 
-Open <http://127.0.0.1:4173>. Set `PORT` to choose another local port. The application stores demo payment data in process memory; restart the server to restore the seed data.
+The launcher starts the server, waits until it is ready, opens <http://127.0.0.1:4173> when a browser launcher is available, and shuts down cleanly on Ctrl+C. Use `./demo.sh --no-open` to keep it in the terminal without opening a browser. Set `PORT` to choose another local port. The application stores demo payment data in process memory; restart the server to restore the seed data. `npm start` remains available as a direct server command.
 
 ## Current slice
 
