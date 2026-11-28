@@ -2,7 +2,7 @@
  * Shared vocabulary and data shapes for the local simulation.
  *
  * @typedef {'ID → EU' | 'EU → ID' | 'ID → SG' | 'SG → ID'} Corridor
- * @typedef {'Settled' | 'Screening review' | 'Network pending' | 'Reconciliation' | 'Approval required' | 'Returned'} PaymentStatus
+ * @typedef {'Draft' | 'Submitted' | 'Settled' | 'Screening review' | 'Network pending' | 'Reconciliation' | 'Approval required' | 'Returned'} PaymentStatus
  * @typedef {'DRAFT' | 'SUBMITTED' | 'VALIDATING' | 'PENDING_APPROVAL' | 'APPROVED' | 'PENDING_REVIEW' | 'SCREENED' | 'FX_QUOTED' | 'ROUTED' | 'DISPATCHED' | 'NETWORK_PENDING' | 'SETTLEMENT_PENDING' | 'SETTLED' | 'RECONCILIATION_PENDING' | 'RECONCILED' | 'RETURNED'} LifecycleState
  * @typedef {'Low' | 'Review' | 'Elevated'} RiskLevel
  * @typedef {Object} Payment
@@ -37,6 +37,8 @@
  */
 
 export const PAYMENT_STATUSES = Object.freeze([
+  'Draft',
+  'Submitted',
   'Settled',
   'Screening review',
   'Network pending',
@@ -52,5 +54,8 @@ export const API_ERROR_CODES = Object.freeze({
   FORBIDDEN: 'forbidden',
   NOT_FOUND: 'not_found',
   METHOD_NOT_ALLOWED: 'method_not_allowed',
+  IDEMPOTENCY_CONFLICT: 'idempotency_conflict',
+  PAYMENT_NOT_DRAFT: 'payment_not_draft',
+  QUOTE_EXPIRED: 'quote_expired',
   INTERNAL_ERROR: 'internal_error',
 });

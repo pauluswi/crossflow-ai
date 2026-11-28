@@ -20,6 +20,10 @@ export class ApiError extends Error {
   static methodNotAllowed(message = 'The HTTP method is not supported for this resource.') {
     return new ApiError(405, API_ERROR_CODES.METHOD_NOT_ALLOWED, message);
   }
+
+  static conflict(code, message, details) {
+    return new ApiError(409, code, message, details);
+  }
 }
 
 export function toErrorBody(error, requestId) {

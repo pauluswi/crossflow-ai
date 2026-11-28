@@ -5,8 +5,10 @@ const paymentStatuses = ['Settled', 'Screening review', 'Network pending', 'Reco
 const corridors = ['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID'];
 let paymentPage = 1;
 let paymentRequestSequence = 0;
+let currentQuote = null;
+let quoteRequestSequence = 0;
 
-const money = (value, currency = 'IDR') => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
+const money = (value, currency = 'IDR') => new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: currency === 'IDR' ? 0 : 2, maximumFractionDigits: currency === 'IDR' ? 0 : 2 }).format(value);
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const statusClass = status => ({ 'Settled': 'settled', 'Screening review': 'review', 'Network pending': 'pending', 'Reconciliation': 'reconciliation', 'Approval required': 'approval', 'Returned': 'returned' }[status] || 'pending');
 const toast = message => { document.querySelector('.toast')?.remove(); const node = document.createElement('div'); node.className = 'toast'; node.textContent = message; document.body.append(node); setTimeout(() => node.remove(), 2600); };
@@ -15,6 +17,17 @@ async function get(path) {
   const response = await fetch(path);
   const payload = await response.json();
   if (!response.ok) throw new Error(payload?.error?.message || 'Unable to load local simulation data.');
+  return payload;
+}
+
+async function post(path, body, idempotencyKey) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(body || {}),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload?.error?.message || 'Unable to complete this payment action.');
   return payload;
 }
 
@@ -102,24 +115,125 @@ async function renderPayments() {
   await loadPaymentResults(1);
 }
 
+const corridorCurrencies = { 'ID → EU': ['IDR', 'EUR'], 'EU → ID': ['EUR', 'IDR'], 'ID → SG': ['IDR', 'SGD'], 'SG → ID': ['SGD', 'IDR'] };
+
+function renderPaymentInitiation() {
+  currentQuote = null;
+  const today = new Date().toISOString().slice(0, 10);
+  pageContent.innerHTML = `${heading('New cross-border payment', 'Enter payment details, review the simulated quote, then save a draft or submit for processing.', '<button class="button" data-page-link="payments">Cancel</button>')}
+    <div class="init-steps"><span class="step active"><b>1</b> Payment details</span><i></i><span class="step"><b>2</b> Review quote</span><i></i><span class="step"><b>3</b> Submit</span></div>
+    <div class="init-grid"><form id="payment-init-form" class="init-form">
+      <section class="card detail-card"><div class="panel-title">Payment route</div><div class="panel-subtitle">Choose one of the four configured corridor directions.</div><div class="form-grid one-col"><label class="form-field"><span>Corridor <em>*</em></span><select name="corridor" id="init-corridor" required>${corridors.map((corridor,index)=>`<option value="${corridor}" ${index===0?'selected':''}>${corridor} · ${corridorCurrencies[corridor][0]} to ${corridorCurrencies[corridor][1]}</option>`).join('')}</select></label><div class="currency-hint" id="currency-hint">Source currency <strong>IDR</strong><span>→</span> Beneficiary currency <strong>EUR</strong></div></div></section>
+      <section class="card detail-card"><div class="panel-title">Payment parties</div><div class="panel-subtitle">Use synthetic names and account references for this local demo.</div><div class="form-grid"><label class="form-field"><span>Debtor name <em>*</em></span><input name="debtor" maxlength="120" required placeholder="Company or organization"></label><label class="form-field"><span>Creditor name <em>*</em></span><input name="creditor" maxlength="120" required placeholder="Beneficiary name"></label><label class="form-field"><span>Debtor account reference <em>*</em></span><input name="debtorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Creditor account reference <em>*</em></span><input name="creditorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Debtor institution <em>*</em></span><input name="debtorInstitution" maxlength="120" required placeholder="Sending institution"></label><label class="form-field"><span>Creditor institution <em>*</em></span><input name="creditorInstitution" maxlength="120" required placeholder="Receiving institution"></label></div></section>
+      <section class="card detail-card"><div class="panel-title">Transfer details</div><div class="panel-subtitle">Corridor limits and currency precision are validated when you request a quote.</div><div class="form-grid"><label class="form-field"><span>Sender amount <em>*</em></span><div class="input-with-suffix"><input name="amount" id="init-amount" inputmode="decimal" required placeholder="0.00"><span id="amount-currency">IDR</span></div><small id="amount-limit">Minimum IDR 1,000,000</small></label><label class="form-field"><span>Purpose code <em>*</em></span><select name="purpose" required><option value="GDDS">GDDS · Goods</option><option value="SUPP">SUPP · Supplier payment</option><option value="SALA">SALA · Salary</option><option value="INTC">INTC · Intra-company</option><option value="OTHR">OTHR · Other</option></select></label><label class="form-field"><span>Requested execution date <em>*</em></span><input type="date" name="requestedExecutionDate" min="${today}" value="${today}" required></label><label class="form-field"><span>Remittance information</span><input name="remittance" maxlength="140" placeholder="Invoice or payment reference"><small>Up to 140 characters</small></label></div></section>
+      <div class="form-error" id="init-error" role="alert" hidden></div><div class="init-actions"><button type="button" class="button" data-action="save-draft">Save draft</button><button type="button" class="button primary" data-action="submit-new-payment">Submit payment →</button></div>
+    </form><aside class="init-side"><section class="card detail-card quote-card"><div class="quote-heading"><span class="quote-icon">◈</span><div><div class="panel-title">Simulated FX quote</div><div class="panel-subtitle">Indicative · non-executable</div></div><span class="quote-state" id="quote-state">Updating</span></div><div id="quote-content" class="quote-content"><div class="quote-skeleton">Enter an amount to calculate a local quote.</div></div><button class="button quote-refresh" data-action="request-quote">↻ &nbsp;Get simulated quote</button><div class="quote-disclaimer">Rates and fees are synthetic examples. No live market data or liquidity provider is used.</div></section><section class="card detail-card"><div class="panel-title">Before you submit</div><ul class="checklist"><li>Payment fields and account formats are checked.</li><li>Account references are masked in stored demo records.</li><li>Submitting records your instruction for the next workflow stage.</li><li>This local slice does not dispatch funds.</li></ul></section></aside></div>`;
+  updateCurrencyLabels();
+  requestQuote();
+}
+
+function updateCurrencyLabels() {
+  const corridor = document.querySelector('#init-corridor')?.value;
+  if (!corridor) return;
+  const [source, target] = corridorCurrencies[corridor];
+  document.querySelector('#currency-hint').innerHTML = `Source currency <strong>${source}</strong><span>→</span> Beneficiary currency <strong>${target}</strong>`;
+  document.querySelector('#amount-currency').textContent = source;
+  document.querySelector('#init-amount').placeholder = source === 'IDR' ? '250000000' : '1,250.00';
+  document.querySelector('#amount-limit').textContent = `Minimum ${source} ${source === 'IDR' ? '1,000,000' : source === 'EUR' ? '1.00' : '10.00'}`;
+}
+
+function currentQuoteParams() {
+  const corridor = document.querySelector('#init-corridor').value;
+  const amount = document.querySelector('#init-amount').value.trim();
+  return { corridor, amount };
+}
+
+async function requestQuote() {
+  const { corridor, amount } = currentQuoteParams();
+  const state = document.querySelector('#quote-state');
+  const content = document.querySelector('#quote-content');
+  const button = document.querySelector('[data-action="request-quote"]');
+  const requestSequence = ++quoteRequestSequence;
+  currentQuote = null;
+  if (!amount) {
+    button.disabled = false;
+    state.textContent = 'Amount required';
+    content.innerHTML = '<div class="quote-skeleton">Enter an amount to calculate fees and beneficiary value.</div>';
+    return;
+  }
+  state.textContent = 'Calculating';
+  button.disabled = true;
+  try {
+    const params = new URLSearchParams({ corridor, amount });
+    const result = await get(`/api/fx/quote?${params}`);
+    if (requestSequence !== quoteRequestSequence) return;
+    currentQuote = result.quote;
+    state.textContent = 'Quote ready';
+    content.innerHTML = `<div class="quote-amount"><span>Beneficiary receives</span><strong>${money(currentQuote.targetAmount, currentQuote.targetCurrency)}</strong><small>${currentQuote.targetCurrency}</small></div><div class="quote-line"><span>Sender amount</span><strong>${money(currentQuote.sourceAmount, currentQuote.sourceCurrency)}</strong></div><div class="quote-line"><span>Transfer fee</span><strong>${money(currentQuote.feeAmount, currentQuote.sourceCurrency)}</strong></div><div class="quote-line total"><span>Total debit</span><strong>${money(currentQuote.totalDebit, currentQuote.sourceCurrency)}</strong></div><div class="quote-rate"><span>Indicative rate</span><strong>1 ${currentQuote.sourceCurrency} = ${currentQuote.rate} ${currentQuote.targetCurrency}</strong></div><div class="quote-expiry">${escapeHtml(currentQuote.quoteId)} · valid until ${escapeHtml(formatDateTime(currentQuote.validUntil))}</div>`;
+  } catch (error) {
+    if (requestSequence !== quoteRequestSequence) return;
+    state.textContent = 'Quote unavailable';
+    content.innerHTML = `<div class="quote-error">${escapeHtml(error.message)}</div>`;
+  } finally {
+    if (requestSequence === quoteRequestSequence) button.disabled = false;
+  }
+}
+
+async function createPaymentDraft(submitAfterCreate) {
+  const form = document.querySelector('#payment-init-form');
+  if (!form.reportValidity()) return;
+  const payload = Object.fromEntries(new FormData(form));
+  const quoteParams = currentQuoteParams();
+  if (!currentQuote || normalizeAmountForComparison(currentQuote.sourceAmount) !== normalizeAmountForComparison(quoteParams.amount) || currentQuote.sourceCurrency !== corridorCurrencies[quoteParams.corridor][0]) {
+    await requestQuote();
+    if (!currentQuote) return;
+  }
+  const error = document.querySelector('#init-error');
+  error.hidden = true;
+  document.querySelectorAll('.init-actions button').forEach(button => { button.disabled = true; });
+  try {
+    const created = await post('/api/payments', payload, `create:${crypto.randomUUID()}`);
+    let payment = created.payment;
+    if (submitAfterCreate) {
+      payment = await post(`/api/payments/${encodeURIComponent(payment.id)}/submit`, {}, `submit:${crypto.randomUUID()}`);
+      toast('Payment submitted. It remains in the local simulation.');
+    } else toast('Payment draft saved.');
+    location.hash = `payments/${encodeURIComponent(payment.id)}`;
+  } catch (requestError) {
+    error.textContent = requestError.message;
+    error.hidden = false;
+  } finally {
+    document.querySelectorAll('.init-actions button').forEach(button => { button.disabled = false; });
+  }
+}
+
+function normalizeAmountForComparison(value) {
+  if (!value.includes('.')) return value.replace(/^0+(?=\d)/, '');
+  return value.replace(/0+$/, '').replace(/\.$/, '').replace(/^0+(?=\d)/, '');
+}
+
 function formatDateTime(value) {
   return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)) + ' UTC';
 }
 
 function renderPaymentDetailView(payment) {
   const amount = money(payment.amount, payment.source);
+  const detailActions = payment.status === 'Draft'
+    ? `<button class="button" data-action="refresh-payment-quote" data-id="${escapeHtml(payment.id)}">↻ &nbsp;Refresh quote</button><button class="button primary" data-action="submit-existing-payment" data-id="${escapeHtml(payment.id)}">Submit draft →</button>`
+    : '<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>';
   const timeline = payment.timeline.map(event => `<li class="timeline-item"><span class="timeline-marker"></span><div class="timeline-event"><div class="timeline-event-top"><strong>${escapeHtml(event.label)}</strong><time>${escapeHtml(formatDateTime(event.occurredAt))}</time></div><p>${escapeHtml(event.reason)}</p><div class="timeline-meta">${escapeHtml(event.actorId)} · ${escapeHtml(event.correlationId)}</div></div></li>`).join('');
   const messages = payment.messages.map(message => `<div class="message-row"><div class="message-type">${escapeHtml(message.type)}</div><div class="message-details"><strong>${escapeHtml(message.messageId)}</strong><small>${escapeHtml(message.direction)} · ${escapeHtml(message.status)}${message.networkReference ? ` · ${escapeHtml(message.networkReference)}` : ''}</small></div><span class="message-badge">SIM</span></div>`).join('');
-  pageContent.innerHTML = `${heading(payment.id, `${payment.corridor} · Updated ${escapeHtml(payment.updated)}`, '<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>')}
+  pageContent.innerHTML = `${heading(payment.id, `${payment.corridor} · Updated ${escapeHtml(payment.updated)}`, detailActions)}
     <div class="detail-status-banner"><div><span class="status ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span><span class="detail-banner-copy">Payment instruction · <strong>${escapeHtml(payment.scenario)} scenario</strong></span></div><span class="simulation-tag"><i></i> SIMULATED PAYMENT</span></div>
     <div class="detail-grid"><div class="detail-main">
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment overview</div><div class="panel-subtitle">Instruction and party information</div></div><span class="detail-risk risk-${payment.risk.toLowerCase()}">● &nbsp;${escapeHtml(payment.risk)} risk</span></div>
-        <div class="amount-block"><span>Sender amount</span><strong>${escapeHtml(amount)}</strong><small>Beneficiary currency: ${escapeHtml(payment.target)} · simulated quote output not shown in this demo slice</small></div>
-        <div class="party-grid"><div class="party-card"><span class="detail-label">FROM · DEBTOR</span><strong>${escapeHtml(payment.debtor)}</strong><small>Account •••• ${payment.id.slice(-4)} · ${escapeHtml(payment.source)}</small></div><div class="party-card"><span class="detail-label">TO · CREDITOR</span><strong>${escapeHtml(payment.creditor)}</strong><small>Beneficiary account masked · ${escapeHtml(payment.target)}</small></div></div>
+        <div class="amount-block"><span>Sender amount</span><strong>${escapeHtml(amount)}</strong><small>Beneficiary currency: ${escapeHtml(payment.target)}${payment.quote ? ` · receives ${money(payment.quote.targetAmount, payment.quote.targetCurrency)}` : ''}</small></div>
+        <div class="party-grid"><div class="party-card"><span class="detail-label">FROM · DEBTOR</span><strong>${escapeHtml(payment.debtor)}</strong><small>${escapeHtml(payment.debtorAccount || 'Account masked')} · ${escapeHtml(payment.debtorInstitution || payment.source)}</small></div><div class="party-card"><span class="detail-label">TO · CREDITOR</span><strong>${escapeHtml(payment.creditor)}</strong><small>${escapeHtml(payment.creditorAccount || 'Account masked')} · ${escapeHtml(payment.creditorInstitution || payment.target)}</small></div></div>
         <div class="detail-fields"><div><span class="detail-label">PAYMENT ID</span><strong>${escapeHtml(payment.id)}</strong></div><div><span class="detail-label">CORRIDOR</span><strong>${escapeHtml(payment.corridor)}</strong></div><div><span class="detail-label">CREATED</span><strong>${escapeHtml(formatDateTime(payment.createdAt))}</strong></div><div><span class="detail-label">LAST UPDATED</span><strong>${escapeHtml(formatDateTime(payment.updatedAt))}</strong></div></div>
       </section>
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment timeline</div><div class="panel-subtitle">Recorded lifecycle events for this deterministic scenario</div></div><span class="timeline-count">${payment.timeline.length} events</span></div><ol class="timeline">${timeline}</ol></section>
     </div><aside class="detail-side">
+      ${payment.quote ? `<section class="card detail-card"><div class="panel-title">FX quote snapshot</div><div class="panel-subtitle">Simulated indicative quote · ${escapeHtml(payment.quote.quoteId)}</div><div class="quote-line"><span>Transfer fee</span><strong>${money(payment.quote.feeAmount, payment.quote.sourceCurrency)}</strong></div><div class="quote-line"><span>Total debit</span><strong>${money(payment.quote.totalDebit, payment.quote.sourceCurrency)}</strong></div><div class="quote-line"><span>Beneficiary amount</span><strong>${money(payment.quote.targetAmount, payment.quote.targetCurrency)}</strong></div><div class="quote-rate"><span>Rate</span><strong>1 ${payment.quote.sourceCurrency} = ${payment.quote.rate} ${payment.quote.targetCurrency}</strong></div><div class="detail-note">${payment.quote.simulated ? 'Simulated · ' : ''}Valid until ${escapeHtml(formatDateTime(payment.quote.validUntil))}</div></section>` : ''}
       <section class="card detail-card"><div class="panel-title">Route decision</div><div class="panel-subtitle">Deterministic simulator route</div><div class="route-summary"><span class="route-icon">⌁</span><div><strong>${escapeHtml(payment.route)}</strong><small>${escapeHtml(payment.corridor)} · local route mock</small></div></div><div class="detail-note">Route information represents a configured demo fixture. No external network is contacted.</div></section>
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Message references</div><div class="panel-subtitle">Representative ISO 20022 identifiers</div></div></div>${messages}<div class="detail-note">Message references are synthetic. XML generation and schema validation are planned separately.</div></section>
       <section class="card detail-card"><div class="panel-title">Risk context</div><div class="panel-subtitle">Rule result from the local fixture</div><div class="risk-context"><span class="risk-dot risk-${payment.risk.toLowerCase()}"></span><div><strong>${escapeHtml(payment.risk)} risk</strong><small>${payment.risk === 'Elevated' ? 'Amount and policy fixture requires checker review.' : payment.risk === 'Review' ? 'Synthetic screening fixture requires analyst review.' : 'No elevated rule signal in this synthetic scenario.'}</small></div></div><button class="panel-link" data-page-link="ai-insights">View AI insights →</button></section>
@@ -146,13 +260,15 @@ function renderPlaceholder(page) {
 async function render() {
   const route = location.hash.slice(1) || 'overview';
   const [page, ...routeParts] = route.split('/');
-  const paymentId = page === 'payments' ? routeParts.join('/') : '';
-  navLinks.forEach(link => link.classList.toggle('active', link.dataset.page === (paymentId ? 'payments' : page)));
-  document.querySelector('#crumb-current').textContent = paymentId ? 'Payment details' : (pageNames[page] || 'Overview');
+  const isInitiation = page === 'payments' && routeParts[0] === 'new';
+  const paymentId = page === 'payments' && routeParts.length && !isInitiation ? routeParts.join('/') : '';
+  navLinks.forEach(link => link.classList.toggle('active', link.dataset.page === (paymentId || isInitiation ? 'payments' : page)));
+  document.querySelector('#crumb-current').textContent = paymentId ? 'Payment details' : isInitiation ? 'New payment' : (pageNames[page] || 'Overview');
   document.querySelector('#sidebar').classList.remove('open');
   pageContent.innerHTML = '<div class="loading">Loading workspace…</div>';
   try {
-    if (paymentId) await loadPaymentDetail(paymentId);
+    if (isInitiation) renderPaymentInitiation();
+    else if (paymentId) await loadPaymentDetail(paymentId);
     else if (page === 'overview') await renderOverview();
     else if (page === 'payments') await renderPayments();
     else if (page === 'ai-insights') await renderAI();
@@ -170,12 +286,22 @@ document.addEventListener('click', async event => {
   const action = button.dataset.action;
   if (action === 'reset-demo') {
     await fetch('/api/demo/reset', { method: 'POST' }); toast('Demo data reset to the seeded state.'); await render();
-  } else if (action === 'new-payment') toast('Payment initiation is coming in the next workflow slice.')
+  } else if (action === 'new-payment') location.hash = 'payments/new'
   else if (action === 'export') toast('Report export is available after dashboard filters are added.')
   else if (action === 'refresh-ai') { toast('Local AI assessments refreshed.'); await render(); }
   else if (action === 'ai-action') toast(`${button.dataset.label} · advisory only`)
   else if (action === 'payment-detail') location.hash = `payments/${encodeURIComponent(button.dataset.id)}`
   else if (action === 'payment-page') await loadPaymentResults(Number(button.dataset.page))
+  else if (action === 'request-quote') await requestQuote()
+  else if (action === 'save-draft') await createPaymentDraft(false)
+  else if (action === 'submit-new-payment') await createPaymentDraft(true)
+  else if (action === 'refresh-payment-quote') {
+    try { await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/quote`, {}, `quote:${crypto.randomUUID()}`); toast('Simulated quote refreshed.'); await render(); }
+    catch (error) { toast(error.message); }
+  } else if (action === 'submit-existing-payment') {
+    try { await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/submit`, {}, `submit:${crypto.randomUUID()}`); toast('Payment submitted to the next local workflow stage.'); await render(); }
+    catch (error) { toast(error.message); }
+  }
   else if (action === 'clear-payment-filters') { document.querySelector('#payment-filters').reset(); await loadPaymentResults(1); }
   else if (action === 'retry-payments') await loadPaymentResults(paymentPage)
   else if (action === 'retry-page') await render()
@@ -186,11 +312,25 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('input', event => {
+  if (event.target.closest('#payment-init-form')) {
+    if (event.target.id === 'init-amount') {
+      currentQuote = null;
+      clearTimeout(window.quoteRefreshTimer);
+      window.quoteRefreshTimer = setTimeout(requestQuote, 450);
+    }
+    return;
+  }
   if (!event.target.closest('#payment-filters')) return;
   clearTimeout(window.paymentFilterTimer);
   window.paymentFilterTimer = setTimeout(() => loadPaymentResults(1), 250);
 });
 document.addEventListener('change', event => {
+  if (event.target.id === 'init-corridor') {
+    currentQuote = null;
+    updateCurrencyLabels();
+    requestQuote();
+    return;
+  }
   if (event.target.closest('#payment-filters')) loadPaymentResults(1);
 });
 document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));

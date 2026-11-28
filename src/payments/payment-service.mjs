@@ -1,5 +1,7 @@
-import { CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
+import { randomUUID } from 'node:crypto';
+import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
 import { ApiError } from '../http/api-error.mjs';
+import { createIndicativeQuote, validateAndNormalizeInstruction } from '../fx/mock-fx-provider.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 
 const PAGE_SIZES = [5, 10, 25, 50];
@@ -10,8 +12,9 @@ function timelineFor(payment) {
   let sequence = 0;
   const finish = () => {
     const end = Date.parse(payment.updatedAt);
+    if (events.length < 2) return events;
     events.forEach((event, index) => {
-      const ratio = events.length < 2 ? 0 : index / (events.length - 1);
+      const ratio = index / (events.length - 1);
       event.occurredAt = new Date(start + (end - start) * ratio).toISOString();
     });
     return events;
@@ -33,6 +36,12 @@ function timelineFor(payment) {
   };
 
   append('payment.created', 'Payment created', 'USR-MAKER-01', 'Instruction captured in the local simulation.', undefined, 'DRAFT');
+  if (payment.scenario === 'payment-initiation') {
+    if (payment.status === 'Submitted') {
+      append('payment.submitted', 'Payment submitted', 'USR-MAKER-01', 'Maker submitted the draft for downstream review.', 'DRAFT', 'SUBMITTED');
+    }
+    return finish();
+  }
   append('payment.submitted', 'Payment submitted', 'USR-MAKER-01', 'Maker submitted the instruction for processing.', 'DRAFT', 'SUBMITTED');
   append('payment.validated', 'Validation completed', 'SVC-PAYMENT', 'Required fields, amount format, and corridor rules passed.', 'SUBMITTED', 'VALIDATING');
   append('payment.screened', 'Screening completed', 'MOCK-SCREENING', payment.scenario === 'review' ? 'Synthetic fixture matched a review pattern.' : 'No configured synthetic screening pattern matched.', 'VALIDATING', payment.scenario === 'review' ? 'PENDING_REVIEW' : 'SCREENED');
@@ -67,7 +76,7 @@ function messageReferences(payment) {
   const suffix = payment.id.slice(-5);
   return [
     { type: 'pain.001', messageId: `MSG-PAIN001-${suffix}`, direction: 'Inbound', status: 'Validated', networkReference: null },
-    { type: 'pacs.008', messageId: `MSG-PACS008-${suffix}`, direction: 'Outbound', status: payment.scenario === 'approval' || payment.scenario === 'review' ? 'Not generated' : 'Generated', networkReference: payment.scenario === 'approval' || payment.scenario === 'review' ? null : `SIM-NET-${suffix}` },
+    { type: 'pacs.008', messageId: `MSG-PACS008-${suffix}`, direction: 'Outbound', status: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? 'Not generated' : 'Generated', networkReference: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? null : `SIM-NET-${suffix}` },
   ];
 }
 
@@ -114,5 +123,44 @@ export class PaymentService {
 
   static isKnownPageSize(pageSize) {
     return PAGE_SIZES.includes(pageSize);
+  }
+
+  quote(corridor, amount) {
+    return createIndicativeQuote(corridor, amount);
+  }
+
+  createDraft(instruction) {
+    const now = new Date();
+    const payment = {
+      id: `CF-2026-${randomUUID().slice(0, 6).toUpperCase()}`,
+      ...validateAndNormalizeInstruction(instruction),
+      updated: 'just now',
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    return this.store.createPayment(payment);
+  }
+
+  submit(paymentId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (payment.status !== 'Draft') {
+      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'Only a draft payment can be submitted.', { currentStatus: payment.status });
+    }
+    if (Date.parse(payment.quote.validUntil) <= Date.now()) {
+      throw ApiError.conflict(API_ERROR_CODES.QUOTE_EXPIRED, 'The simulated FX quote expired. Refresh the quote before submitting.');
+    }
+    const now = new Date();
+    return this.store.updatePayment(paymentId, { status: 'Submitted', updated: 'just now', updatedAt: now.toISOString() });
+  }
+
+  refreshQuote(paymentId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (payment.status !== 'Draft') {
+      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'Only a draft payment can receive a refreshed quote.', { currentStatus: payment.status });
+    }
+    const quote = createIndicativeQuote(payment.corridor, payment.amount);
+    return this.store.updatePayment(paymentId, { quote, updated: 'just now', updatedAt: new Date().toISOString() });
   }
 }

@@ -138,7 +138,7 @@ flowchart LR
 | API layer | REST endpoints, input validation, stable errors, DTO mapping, local role context. |
 | Payment domain | Canonical payment model, corridor validation, idempotency, lifecycle state machine, searchable/filterable paginated workbench, and payment audit timeline. |
 | Approval and compliance | Maker-checker policy simulation, screening outcomes, analyst disposition workflow. |
-| FX and routing | Indicative quote and fee calculation; deterministic route eligibility and ranking. |
+| FX and routing | Indicative quote and fee calculation using decimal strings and integer arithmetic; deterministic route eligibility and ranking. |
 | Message and network simulation | Canonical-to-XML representation, scenario-driven acceptance/pending/reject/timeout/return/settlement. |
 | Ledger and reconciliation | Balanced journal creation, synthetic statement matching, analyst confirmation. |
 | Operations | Queues, cases, notes, audit events, dashboard aggregates. |

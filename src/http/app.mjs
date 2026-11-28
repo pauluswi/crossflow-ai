@@ -48,6 +48,38 @@ function sendJson(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+async function readJsonBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 32 * 1024) throw ApiError.badRequest('Request body exceeds the 32 KB limit.');
+    chunks.push(chunk);
+  }
+  if (!size) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw ApiError.badRequest('Request body must contain valid JSON.');
+  }
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function requireIdempotencyKey(request) {
+  const key = request.headers['idempotency-key'];
+  if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) {
+    throw ApiError.badRequest('A valid Idempotency-Key header is required (8–128 letters, digits, or . _ : - characters).', { field: 'Idempotency-Key' });
+  }
+  return key;
+}
+
 async function serveStatic(pathname, response) {
   const requestedPath = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const target = resolve(publicRoot, requestedPath);
@@ -83,6 +115,11 @@ async function routeApi(request, response, url) {
   if (url.pathname === '/api/operations/queues' && request.method === 'GET') {
     return sendJson(response, 200, operationsService.queues());
   }
+  if (url.pathname === '/api/fx/quote' && request.method === 'GET') {
+    const corridor = url.searchParams.get('corridor') || '';
+    const amount = url.searchParams.get('amount') || '';
+    return sendJson(response, 200, { quote: paymentService.quote(corridor, amount) });
+  }
   if (url.pathname === '/api/payments' && request.method === 'GET') {
     const status = url.searchParams.get('status') || '';
     if (status && !PaymentService.isKnownStatus(status)) {
@@ -106,6 +143,16 @@ async function routeApi(request, response, url) {
       query: url.searchParams.get('q') || '', status, corridor, from, to, page, pageSize,
     }));
   }
+  if (url.pathname === '/api/payments' && request.method === 'POST') {
+    const key = requireIdempotencyKey(request);
+    const instruction = await readJsonBody(request);
+    const fingerprint = stableStringify(instruction);
+    const result = memoryStore.executeIdempotently(`payment.create:${key}`, fingerprint, () => {
+      const payment = paymentService.createDraft(instruction);
+      return { payment: paymentService.getById(payment.id), created: true };
+    });
+    return sendJson(response, 201, result);
+  }
   const paymentDetailMatch = url.pathname.match(/^\/api\/payments\/([^/]+)$/);
   if (paymentDetailMatch && request.method === 'GET') {
     let paymentId;
@@ -115,6 +162,25 @@ async function routeApi(request, response, url) {
       throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' });
     }
     return sendJson(response, 200, paymentService.getById(paymentId));
+  }
+  const paymentCommandMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(submit|quote)$/);
+  if (paymentCommandMatch && request.method === 'POST') {
+    const key = requireIdempotencyKey(request);
+    let paymentId;
+    try {
+      paymentId = decodeURIComponent(paymentCommandMatch[1]);
+    } catch {
+      throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' });
+    }
+    const command = paymentCommandMatch[2];
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ command, paymentId, body });
+    const result = memoryStore.executeIdempotently(`payment.${command}:${key}`, fingerprint, () => {
+      if (command === 'submit') paymentService.submit(paymentId);
+      else paymentService.refreshQuote(paymentId);
+      return paymentService.getById(paymentId);
+    });
+    return sendJson(response, 200, result);
   }
   if (url.pathname === '/api/ai/insights' && request.method === 'GET') {
     return sendJson(response, 200, aiProvider.listInsights());
@@ -126,7 +192,9 @@ async function routeApi(request, response, url) {
 
   if (url.pathname.startsWith('/api/')) {
     const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
-      || /^\/api\/payments\/[^/]+$/.test(url.pathname);
+      || url.pathname === '/api/fx/quote'
+      || /^\/api\/payments\/[^/]+$/.test(url.pathname)
+      || /^\/api\/payments\/[^/]+\/(submit|quote)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();
     throw ApiError.notFound('The requested API endpoint was not found.');
   }

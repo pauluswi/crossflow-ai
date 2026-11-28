@@ -27,9 +27,10 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Analytics overview with KPIs, corridor mix, payment volume visualization, operational queues, and recent payments.
 - Payment workbench with text, corridor, status, and date filters; pagination; empty/error states; and reset-to-seed action.
 - Payment detail pages with parties, amount, lifecycle timeline, deterministic route context, and synthetic message references.
+- Guided payment initiation for both corridors and reverse directions, including decimal-safe mock fees/FX, saved drafts, and idempotent submission.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `/api/ai/insights`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent `POST /api/payments` and `POST /api/payments/{id}/submit`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
 ## Project structure
 
@@ -38,6 +39,7 @@ src/
 ├── ai/            # Local advisory provider interface and deterministic mock
 ├── analytics/     # Dashboard read model
 ├── data/          # Repeatable synthetic seed fixtures
+├── fx/            # Decimal-safe simulated quotes, fees, and corridor validation
 ├── http/          # HTTP app, routing, and standard API error response
 ├── operations/    # Operational queues and case-facing services
 ├── payments/      # Payment query and domain-facing service
