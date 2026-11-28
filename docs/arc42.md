@@ -137,7 +137,7 @@ flowchart LR
 |---|---|
 | API layer | REST endpoints, input validation, stable errors, DTO mapping, local role context. |
 | Payment domain | Canonical payment model, corridor validation, idempotency, lifecycle state machine, searchable/filterable paginated workbench, and payment audit timeline. |
-| Approval and compliance | Maker-checker policy simulation, screening outcomes, analyst disposition workflow. |
+| Approval and compliance | Maker-checker threshold simulation, deterministic local screening outcomes, role-checked analyst/checker dispositions, reason capture, and audit timeline entries. Pending screening or approval blocks the payment from becoming ready for routing. |
 | FX and routing | Indicative quote and fee calculation using decimal strings and integer arithmetic; deterministic route eligibility and ranking. |
 | Message and network simulation | Canonical-to-XML representation, scenario-driven acceptance/pending/reject/timeout/return/settlement. |
 | Ledger and reconciliation | Balanced journal creation, synthetic statement matching, analyst confirmation. |
@@ -292,7 +292,7 @@ These are baseline decisions, not permanent commitments. Changes should be recor
 | Risk / limitation | Mitigation |
 |---|---|
 | In-memory state disappears on restart | Provide seed/reset behavior and visibly explain local demo persistence. |
-| Local role selector can be mistaken for real security | Label it as demo role simulation; keep backend authorization checks for demonstrated workflows. |
+| Local role selector can be mistaken for real security | Label it as demo role simulation; backend checks the selected demo role and maker-checker separation, but the selector is not authentication. |
 | Mock behavior can look like real external processing | Use persistent simulator labels and synthetic references in UI and documentation. |
 | UI breadth can outrun working domain flows | Deliver a thin, end-to-end vertical slice before adding all workbenches. |
 | ISO XML may be mistaken for certified output | Identify it as representative unless pinned schemas/profile validation are actually implemented. |

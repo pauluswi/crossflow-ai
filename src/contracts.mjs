@@ -59,5 +59,10 @@ export const API_ERROR_CODES = Object.freeze({
   IDEMPOTENCY_CONFLICT: 'idempotency_conflict',
   PAYMENT_NOT_DRAFT: 'payment_not_draft',
   QUOTE_EXPIRED: 'quote_expired',
+  MAKER_CHECKER_VIOLATION: 'maker_checker_violation',
+  MAKER_MISMATCH: 'maker_mismatch',
+  APPROVAL_NOT_PENDING: 'approval_not_pending',
+  SCREENING_NOT_PENDING: 'screening_not_pending',
+  PAYMENT_CONTROLS_PENDING: 'payment_controls_pending',
   INTERNAL_ERROR: 'internal_error',
 });

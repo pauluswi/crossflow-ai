@@ -23,6 +23,25 @@ const paymentService = new PaymentService();
 const analyticsService = new AnalyticsService();
 const operationsService = new OperationsService();
 const aiProvider = new MockAiProvider();
+const DEMO_ACTORS = Object.freeze({
+  'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
+  'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
+  'USR-COMPLIANCE-01': { id: 'USR-COMPLIANCE-01', name: 'Rina Kusuma', role: 'compliance' },
+  'USR-OPS-01': { id: 'USR-OPS-01', name: 'Dimas Santoso', role: 'operations' },
+});
+
+function demoActor(request) {
+  const actorId = request.headers['x-demo-actor'] || 'USR-MAKER-01';
+  const actor = DEMO_ACTORS[actorId];
+  if (!actor) throw new ApiError(403, API_ERROR_CODES.FORBIDDEN, 'The selected local demo actor is not recognized.');
+  return actor;
+}
+
+function requireRole(actor, roles) {
+  if (!roles.includes(actor.role)) {
+    throw new ApiError(403, API_ERROR_CODES.FORBIDDEN, `This action requires the ${roles.join(' or ')} demo role.`, { currentRole: actor.role, requiredRoles: roles });
+  }
+}
 function parsePositiveInteger(value, name, defaultValue) {
   if (value === null || value === '') return defaultValue;
   if (!/^\d+$/.test(value) || Number(value) < 1) {
@@ -115,6 +134,14 @@ async function routeApi(request, response, url) {
   if (url.pathname === '/api/operations/queues' && request.method === 'GET') {
     return sendJson(response, 200, operationsService.queues());
   }
+  if (url.pathname === '/api/approvals/queue' && request.method === 'GET') {
+    requireRole(demoActor(request), ['checker', 'operations']);
+    return sendJson(response, 200, operationsService.approvalQueue());
+  }
+  if (url.pathname === '/api/compliance/reviews' && request.method === 'GET') {
+    requireRole(demoActor(request), ['compliance', 'operations']);
+    return sendJson(response, 200, operationsService.screeningQueue());
+  }
   if (url.pathname === '/api/fx/quote' && request.method === 'GET') {
     const corridor = url.searchParams.get('corridor') || '';
     const amount = url.searchParams.get('amount') || '';
@@ -144,11 +171,13 @@ async function routeApi(request, response, url) {
     }));
   }
   if (url.pathname === '/api/payments' && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['maker']);
     const key = requireIdempotencyKey(request);
     const instruction = await readJsonBody(request);
-    const fingerprint = stableStringify(instruction);
+    const fingerprint = stableStringify({ actorId: actor.id, instruction });
     const result = memoryStore.executeIdempotently(`payment.create:${key}`, fingerprint, () => {
-      const payment = paymentService.createDraft(instruction);
+      const payment = paymentService.createDraft(instruction, actor.id);
       return { payment: paymentService.getById(payment.id), created: true };
     });
     return sendJson(response, 201, result);
@@ -165,6 +194,7 @@ async function routeApi(request, response, url) {
   }
   const paymentCommandMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(submit|quote)$/);
   if (paymentCommandMatch && request.method === 'POST') {
+    const actor = demoActor(request);
     const key = requireIdempotencyKey(request);
     let paymentId;
     try {
@@ -173,11 +203,30 @@ async function routeApi(request, response, url) {
       throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' });
     }
     const command = paymentCommandMatch[2];
+    if (command === 'submit' || command === 'quote') requireRole(actor, ['maker']);
     const body = await readJsonBody(request);
-    const fingerprint = stableStringify({ command, paymentId, body });
+    const fingerprint = stableStringify({ actorId: actor.id, command, paymentId, body });
     const result = memoryStore.executeIdempotently(`payment.${command}:${key}`, fingerprint, () => {
-      if (command === 'submit') paymentService.submit(paymentId);
-      else paymentService.refreshQuote(paymentId);
+      if (command === 'submit') paymentService.submit(paymentId, actor.id);
+      else paymentService.refreshQuote(paymentId, actor.id);
+      return paymentService.getById(paymentId);
+    });
+    return sendJson(response, 200, result);
+  }
+  const paymentDecisionMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(approval|screening-disposition)$/);
+  if (paymentDecisionMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    const command = paymentDecisionMatch[2];
+    requireRole(actor, command === 'approval' ? ['checker'] : ['compliance']);
+    const key = requireIdempotencyKey(request);
+    let paymentId;
+    try { paymentId = decodeURIComponent(paymentDecisionMatch[1]); }
+    catch { throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' }); }
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, command, paymentId, body });
+    const result = memoryStore.executeIdempotently(`payment.${command}:${key}`, fingerprint, () => {
+      if (command === 'approval') paymentService.decideApproval(paymentId, body, actor.id);
+      else paymentService.decideScreening(paymentId, body, actor.id);
       return paymentService.getById(paymentId);
     });
     return sendJson(response, 200, result);
@@ -191,10 +240,10 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
-      || /^\/api\/payments\/[^/]+\/(submit|quote)$/.test(url.pathname);
+      || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();
     throw ApiError.notFound('The requested API endpoint was not found.');
   }

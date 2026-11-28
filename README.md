@@ -28,9 +28,10 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Payment workbench with text, corridor, status, and date filters; pagination; empty/error states; and reset-to-seed action.
 - Payment detail pages with parties, amount, lifecycle timeline, deterministic route context, and synthetic message references.
 - Guided payment initiation for both corridors and reverse directions, including decimal-safe mock fees/FX, saved drafts, and idempotent submission.
+- Maker-checker approval and compliance review queues with local role checks, recorded decisions, and audit timeline entries.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent `POST /api/payments` and `POST /api/payments/{id}/submit`, `/api/ai/insights`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
 ## Project structure
 
@@ -38,6 +39,7 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 src/
 ├── ai/            # Local advisory provider interface and deterministic mock
 ├── analytics/     # Dashboard read model
+├── compliance/    # Deterministic local screening mock
 ├── data/          # Repeatable synthetic seed fixtures
 ├── fx/            # Decimal-safe simulated quotes, fees, and corridor validation
 ├── http/          # HTTP app, routing, and standard API error response
@@ -49,6 +51,8 @@ server.mjs         # Local process entry point
 ```
 
 Shared payment statuses, corridor values, and JSDoc data shapes are declared in `src/contracts.mjs`. API errors use the envelope `{ "error": { "code", "message", "requestId" } }`; validation errors may also include `details`.
+
+The profile menu switches among synthetic maker, checker, compliance analyst, and operations roles. The backend enforces those demo roles and maker-checker separation for the showcased actions. This role selector is for workflow demonstration; it is not authentication or production security.
 
 ## Architecture and requirements
 

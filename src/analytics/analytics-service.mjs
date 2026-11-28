@@ -1,4 +1,5 @@
 import { memoryStore } from '../store/memory-store.mjs';
+import { OperationsService } from '../operations/operations-service.mjs';
 
 export class AnalyticsService {
   constructor(store = memoryStore) {
@@ -8,6 +9,7 @@ export class AnalyticsService {
   dashboard() {
     const payments = this.store.listPayments();
     const metrics = this.store.getDashboardMetrics();
+    const queues = new OperationsService(this.store).queues();
     const settled = payments.filter(payment => payment.status === 'Settled').length;
     return {
       totals: {
@@ -19,7 +21,7 @@ export class AnalyticsService {
       },
       corridors: metrics.corridors,
       volumes: metrics.volumes,
-      queues: metrics.queues,
+      queues,
       payments: payments.slice(0, 5),
     };
   }

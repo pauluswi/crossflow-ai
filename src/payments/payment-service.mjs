@@ -190,7 +190,7 @@ export class PaymentService {
       throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'Only a draft payment can be submitted.', { currentStatus: payment.status });
     }
     if (payment.createdBy !== actorId) {
-      throw ApiError.conflict('maker_mismatch', 'Only the payment maker who created this draft can submit it.');
+      throw ApiError.conflict(API_ERROR_CODES.MAKER_MISMATCH, 'Only the payment maker who created this draft can submit it.');
     }
     if (Date.parse(payment.quote.validUntil) <= Date.now()) {
       throw ApiError.conflict(API_ERROR_CODES.QUOTE_EXPIRED, 'The simulated FX quote expired. Refresh the quote before submitting.');
@@ -199,7 +199,6 @@ export class PaymentService {
     const screening = this.screeningProvider.screen({ creditor: payment.creditor, creditorAccount: payment.creditorAccount, now });
     const approvalRequired = meetsApprovalThreshold(payment);
     const status = screening.status === 'review' ? 'Screening review' : approvalRequired ? 'Approval required' : 'Ready for routing';
-    const lifecycleStatus = screening.status === 'review' ? 'PENDING_REVIEW' : approvalRequired ? 'PENDING_APPROVAL' : 'READY_FOR_ROUTING';
     let updated = {
       ...payment,
       status,
@@ -244,10 +243,14 @@ export class PaymentService {
   }
 
   decideApproval(paymentId, { decision, reason }, actorId) {
-    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    let payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
     if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (!Array.isArray(payment.auditTrail)) payment = { ...payment, auditTrail: timelineFor(payment) };
     if (payment.status !== 'Approval required' || payment.approvalStatus !== 'pending') {
-      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'This payment is not waiting for checker approval.', { currentStatus: payment.status });
+      throw ApiError.conflict(API_ERROR_CODES.APPROVAL_NOT_PENDING, 'This payment is not waiting for checker approval.', { currentStatus: payment.status });
+    }
+    if (payment.createdBy === actorId) {
+      throw ApiError.conflict(API_ERROR_CODES.MAKER_CHECKER_VIOLATION, 'The payment maker cannot approve their own payment.');
     }
     if (!['approve', 'reject'].includes(decision)) {
       throw ApiError.badRequest('Decision must be approve or reject.', { field: 'decision', allowedValues: ['approve', 'reject'] });
@@ -257,20 +260,21 @@ export class PaymentService {
     const approved = decision === 'approve';
     const status = approved ? 'Ready for routing' : 'Rejected';
     let updated = this.store.updatePayment(paymentId, {
-      status, approvalStatus: approved ? 'approved' : 'rejected', approval: { decision, reason: cleanReason, actorId, decidedAt: now.toISOString() }, updated: 'just now', updatedAt: now.toISOString(),
+      status, auditTrail: payment.auditTrail, approvalStatus: approved ? 'approved' : 'rejected', approval: { decision, reason: cleanReason, actorId, decidedAt: now.toISOString() }, updated: 'just now', updatedAt: now.toISOString(),
     });
     updated.auditTrail = appendAuditEvent(updated, {
-      type: `payment.approval-${decision}d`, label: approved ? 'Checker approved payment' : 'Checker rejected payment', actorId,
+      type: approved ? 'payment.approval-approved' : 'payment.approval-rejected', label: approved ? 'Checker approved payment' : 'Checker rejected payment', actorId,
       reason: cleanReason, previousStatus: 'PENDING_APPROVAL', newStatus: approved ? 'READY_FOR_ROUTING' : 'REJECTED', occurredAt: now,
     });
     return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
   }
 
   decideScreening(paymentId, { decision, reason }, actorId) {
-    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    let payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
     if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (!Array.isArray(payment.auditTrail)) payment = { ...payment, auditTrail: timelineFor(payment) };
     if (payment.status !== 'Screening review' || payment.screeningStatus !== 'review') {
-      throw ApiError.conflict('screening_not_pending', 'This payment is not waiting for compliance disposition.', { currentStatus: payment.status });
+      throw ApiError.conflict(API_ERROR_CODES.SCREENING_NOT_PENDING, 'This payment is not waiting for compliance disposition.', { currentStatus: payment.status });
     }
     if (!['clear', 'reject'].includes(decision)) {
       throw ApiError.badRequest('Decision must be clear or reject.', { field: 'decision', allowedValues: ['clear', 'reject'] });
@@ -281,23 +285,38 @@ export class PaymentService {
     const status = cleared ? (payment.approvalRequired ? 'Approval required' : 'Ready for routing') : 'Rejected';
     let updated = this.store.updatePayment(paymentId, {
       status,
+      auditTrail: payment.auditTrail,
       screeningStatus: cleared ? 'cleared_by_analyst' : 'rejected',
       screeningDisposition: { decision, reason: cleanReason, actorId, decidedAt: now.toISOString() },
       updated: 'just now', updatedAt: now.toISOString(),
     });
     updated.auditTrail = appendAuditEvent(updated, {
-      type: `compliance.screening-${decision}`, label: cleared ? 'Analyst cleared screening review' : 'Analyst rejected payment', actorId,
+      type: cleared ? 'compliance.screening-cleared' : 'compliance.screening-rejected', label: cleared ? 'Analyst cleared screening review' : 'Analyst rejected payment', actorId,
       reason: cleanReason, previousStatus: 'PENDING_REVIEW', newStatus: cleared ? (payment.approvalRequired ? 'PENDING_APPROVAL' : 'READY_FOR_ROUTING') : 'REJECTED', occurredAt: now,
     });
     return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
   }
 
-  refreshQuote(paymentId) {
+  assertReadyForRouting(paymentId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    const screeningCleared = ['clear', 'cleared_by_analyst', 'not_required'].includes(payment.screeningStatus);
+    const approvalCleared = ['approved', 'not_required'].includes(payment.approvalStatus);
+    if (payment.status !== 'Ready for routing' || !screeningCleared || !approvalCleared) {
+      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_CONTROLS_PENDING, 'Payment cannot be routed until screening and approval controls are clear.', {
+        status: payment.status, screeningStatus: payment.screeningStatus, approvalStatus: payment.approvalStatus,
+      });
+    }
+    return payment;
+  }
+
+  refreshQuote(paymentId, actorId = 'USR-MAKER-01') {
     const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
     if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
     if (payment.status !== 'Draft') {
       throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'Only a draft payment can receive a refreshed quote.', { currentStatus: payment.status });
     }
+    if (payment.createdBy !== actorId) throw ApiError.conflict(API_ERROR_CODES.MAKER_MISMATCH, 'Only the payment maker who created this draft can refresh its quote.');
     const quote = createIndicativeQuote(payment.corridor, payment.amount);
     return this.store.updatePayment(paymentId, { quote, updated: 'just now', updatedAt: new Date().toISOString() });
   }

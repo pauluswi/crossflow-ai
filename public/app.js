@@ -1,8 +1,14 @@
 const pageContent = document.querySelector('#page-content');
 const navLinks = [...document.querySelectorAll('[data-page]')];
 const pageNames = { overview: 'Overview', payments: 'Payments', approvals: 'Approvals', compliance: 'Compliance', routing: 'FX & routing', reconciliation: 'Reconciliation', operations: 'Operations cases', 'ai-insights': 'AI insights', copilot: 'Operations copilot', administration: 'Administration' };
-const paymentStatuses = ['Settled', 'Screening review', 'Network pending', 'Reconciliation', 'Approval required', 'Returned'];
+const paymentStatuses = ['Draft', 'Submitted', 'Ready for routing', 'Approval required', 'Screening review', 'Rejected', 'Settled', 'Network pending', 'Reconciliation', 'Returned'];
 const corridors = ['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID'];
+const demoActors = {
+  'USR-MAKER-01': { name: 'Aditya Rahman', initials: 'AR', role: 'Payment maker' },
+  'USR-CHECKER-01': { name: 'Nadia Putri', initials: 'NP', role: 'Payment checker' },
+  'USR-COMPLIANCE-01': { name: 'Rina Kusuma', initials: 'RK', role: 'Compliance analyst' },
+  'USR-OPS-01': { name: 'Dimas Santoso', initials: 'DS', role: 'Payment operations' },
+};
 let paymentPage = 1;
 let paymentRequestSequence = 0;
 let currentQuote = null;
@@ -10,11 +16,11 @@ let quoteRequestSequence = 0;
 
 const money = (value, currency = 'IDR') => new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: currency === 'IDR' ? 0 : 2, maximumFractionDigits: currency === 'IDR' ? 0 : 2 }).format(value);
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const statusClass = status => ({ 'Settled': 'settled', 'Screening review': 'review', 'Network pending': 'pending', 'Reconciliation': 'reconciliation', 'Approval required': 'approval', 'Returned': 'returned' }[status] || 'pending');
+const statusClass = status => ({ 'Settled': 'settled', 'Screening review': 'review', 'Network pending': 'pending', 'Reconciliation': 'reconciliation', 'Approval required': 'approval', 'Returned': 'returned', 'Draft': 'draft', 'Submitted': 'submitted', 'Ready for routing': 'ready', 'Rejected': 'returned' }[status] || 'pending');
 const toast = message => { document.querySelector('.toast')?.remove(); const node = document.createElement('div'); node.className = 'toast'; node.textContent = message; document.body.append(node); setTimeout(() => node.remove(), 2600); };
 
 async function get(path) {
-  const response = await fetch(path);
+  const response = await fetch(path, { headers: { 'X-Demo-Actor': selectedActorId() } });
   const payload = await response.json();
   if (!response.ok) throw new Error(payload?.error?.message || 'Unable to load local simulation data.');
   return payload;
@@ -23,13 +29,20 @@ async function get(path) {
 async function post(path, body, idempotencyKey) {
   const response = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey, 'X-Demo-Actor': selectedActorId() },
     body: JSON.stringify(body || {}),
   });
   const payload = await response.json();
   if (!response.ok) throw new Error(payload?.error?.message || 'Unable to complete this payment action.');
   return payload;
 }
+
+function selectedActorId() {
+  const actorId = localStorage.getItem('crossflow-demo-actor') || 'USR-MAKER-01';
+  return demoActors[actorId] ? actorId : 'USR-MAKER-01';
+}
+
+function selectedActor() { return demoActors[selectedActorId()]; }
 
 function heading(title, subtitle, actions = '') {
   return `<div class="page-heading"><div><div class="eyebrow">PAYMENT OPERATIONS</div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div><div class="heading-actions">${actions}</div></div>`;
@@ -124,8 +137,8 @@ function renderPaymentInitiation() {
     <div class="init-steps"><span class="step active"><b>1</b> Payment details</span><i></i><span class="step"><b>2</b> Review quote</span><i></i><span class="step"><b>3</b> Submit</span></div>
     <div class="init-grid"><form id="payment-init-form" class="init-form">
       <section class="card detail-card"><div class="panel-title">Payment route</div><div class="panel-subtitle">Choose one of the four configured corridor directions.</div><div class="form-grid one-col"><label class="form-field"><span>Corridor <em>*</em></span><select name="corridor" id="init-corridor" required>${corridors.map((corridor,index)=>`<option value="${corridor}" ${index===0?'selected':''}>${corridor} · ${corridorCurrencies[corridor][0]} to ${corridorCurrencies[corridor][1]}</option>`).join('')}</select></label><div class="currency-hint" id="currency-hint">Source currency <strong>IDR</strong><span>→</span> Beneficiary currency <strong>EUR</strong></div></div></section>
-      <section class="card detail-card"><div class="panel-title">Payment parties</div><div class="panel-subtitle">Use synthetic names and account references for this local demo.</div><div class="form-grid"><label class="form-field"><span>Debtor name <em>*</em></span><input name="debtor" maxlength="120" required placeholder="Company or organization"></label><label class="form-field"><span>Creditor name <em>*</em></span><input name="creditor" maxlength="120" required placeholder="Beneficiary name"></label><label class="form-field"><span>Debtor account reference <em>*</em></span><input name="debtorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Creditor account reference <em>*</em></span><input name="creditorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Debtor institution <em>*</em></span><input name="debtorInstitution" maxlength="120" required placeholder="Sending institution"></label><label class="form-field"><span>Creditor institution <em>*</em></span><input name="creditorInstitution" maxlength="120" required placeholder="Receiving institution"></label></div></section>
-      <section class="card detail-card"><div class="panel-title">Transfer details</div><div class="panel-subtitle">Corridor limits and currency precision are validated when you request a quote.</div><div class="form-grid"><label class="form-field"><span>Sender amount <em>*</em></span><div class="input-with-suffix"><input name="amount" id="init-amount" inputmode="decimal" required placeholder="0.00"><span id="amount-currency">IDR</span></div><small id="amount-limit">Minimum IDR 1,000,000</small></label><label class="form-field"><span>Purpose code <em>*</em></span><select name="purpose" required><option value="GDDS">GDDS · Goods</option><option value="SUPP">SUPP · Supplier payment</option><option value="SALA">SALA · Salary</option><option value="INTC">INTC · Intra-company</option><option value="OTHR">OTHR · Other</option></select></label><label class="form-field"><span>Requested execution date <em>*</em></span><input type="date" name="requestedExecutionDate" min="${today}" value="${today}" required></label><label class="form-field"><span>Remittance information</span><input name="remittance" maxlength="140" placeholder="Invoice or payment reference"><small>Up to 140 characters</small></label></div></section>
+      <section class="card detail-card"><div class="panel-title">Payment parties</div><div class="panel-subtitle">Use synthetic names and account references for this local demo.</div><div class="form-grid"><label class="form-field"><span>Debtor name <em>*</em></span><input name="debtor" maxlength="120" required placeholder="Company or organization"></label><label class="form-field"><span>Creditor name <em>*</em></span><input name="creditor" maxlength="120" required placeholder="Beneficiary name"><small>Type “watchlist” or use account suffix 9999 to demonstrate screening review.</small></label><label class="form-field"><span>Debtor account reference <em>*</em></span><input name="debtorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Creditor account reference <em>*</em></span><input name="creditorAccount" required minlength="6" maxlength="34" placeholder="Synthetic account or IBAN"></label><label class="form-field"><span>Debtor institution <em>*</em></span><input name="debtorInstitution" maxlength="120" required placeholder="Sending institution"></label><label class="form-field"><span>Creditor institution <em>*</em></span><input name="creditorInstitution" maxlength="120" required placeholder="Receiving institution"></label></div></section>
+      <section class="card detail-card"><div class="panel-title">Transfer details</div><div class="panel-subtitle">Corridor limits and currency precision are validated when you request a quote. Large payments may require checker approval.</div><div class="form-grid"><label class="form-field"><span>Sender amount <em>*</em></span><div class="input-with-suffix"><input name="amount" id="init-amount" inputmode="decimal" required placeholder="0.00"><span id="amount-currency">IDR</span></div><small id="amount-limit">Minimum IDR 1,000,000</small></label><label class="form-field"><span>Purpose code <em>*</em></span><select name="purpose" required><option value="GDDS">GDDS · Goods</option><option value="SUPP">SUPP · Supplier payment</option><option value="SALA">SALA · Salary</option><option value="INTC">INTC · Intra-company</option><option value="OTHR">OTHR · Other</option></select></label><label class="form-field"><span>Requested execution date <em>*</em></span><input type="date" name="requestedExecutionDate" min="${today}" value="${today}" required></label><label class="form-field"><span>Remittance information</span><input name="remittance" maxlength="140" placeholder="Invoice or payment reference"><small>Up to 140 characters</small></label></div></section>
       <div class="form-error" id="init-error" role="alert" hidden></div><div class="init-actions"><button type="button" class="button" data-action="save-draft">Save draft</button><button type="button" class="button primary" data-action="submit-new-payment">Submit payment →</button></div>
     </form><aside class="init-side"><section class="card detail-card quote-card"><div class="quote-heading"><span class="quote-icon">◈</span><div><div class="panel-title">Simulated FX quote</div><div class="panel-subtitle">Indicative · non-executable</div></div><span class="quote-state" id="quote-state">Updating</span></div><div id="quote-content" class="quote-content"><div class="quote-skeleton">Enter an amount to calculate a local quote.</div></div><button class="button quote-refresh" data-action="request-quote">↻ &nbsp;Get simulated quote</button><div class="quote-disclaimer">Rates and fees are synthetic examples. No live market data or liquidity provider is used.</div></section><section class="card detail-card"><div class="panel-title">Before you submit</div><ul class="checklist"><li>Payment fields and account formats are checked.</li><li>Account references are masked in stored demo records.</li><li>Submitting records your instruction for the next workflow stage.</li><li>This local slice does not dispatch funds.</li></ul></section></aside></div>`;
   updateCurrencyLabels();
@@ -218,7 +231,7 @@ function formatDateTime(value) {
 
 function renderPaymentDetailView(payment) {
   const amount = money(payment.amount, payment.source);
-  const detailActions = payment.status === 'Draft'
+  const detailActions = payment.status === 'Draft' && selectedActorId() === payment.createdBy
     ? `<button class="button" data-action="refresh-payment-quote" data-id="${escapeHtml(payment.id)}">↻ &nbsp;Refresh quote</button><button class="button primary" data-action="submit-existing-payment" data-id="${escapeHtml(payment.id)}">Submit draft →</button>`
     : '<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>';
   const timeline = payment.timeline.map(event => `<li class="timeline-item"><span class="timeline-marker"></span><div class="timeline-event"><div class="timeline-event-top"><strong>${escapeHtml(event.label)}</strong><time>${escapeHtml(formatDateTime(event.occurredAt))}</time></div><p>${escapeHtml(event.reason)}</p><div class="timeline-meta">${escapeHtml(event.actorId)} · ${escapeHtml(event.correlationId)}</div></div></li>`).join('');
@@ -243,6 +256,48 @@ function renderPaymentDetailView(payment) {
 async function loadPaymentDetail(id) {
   const payment = await get(`/api/payments/${encodeURIComponent(id)}`);
   renderPaymentDetailView(payment);
+}
+
+function reviewQueueHtml(payments, kind) {
+  const approvals = kind === 'approval';
+  const canDecide = approvals ? selectedActor().role === 'Payment checker' : selectedActor().role === 'Compliance analyst';
+  const title = approvals ? 'Pending approvals' : 'Screening review queue';
+  const instructions = approvals
+    ? 'Checker approval is required for policy-threshold payments. The maker cannot approve their own instruction.'
+    : 'Review synthetic screening signals and record a reasoned analyst disposition.';
+  const rows = payments.length ? payments.map(payment => `<tr>
+    <td><button class="payment-id table-id-button" data-action="payment-detail" data-id="${escapeHtml(payment.id)}">${escapeHtml(payment.id)}</button><small class="queue-subline">${escapeHtml(payment.corridor)}</small></td>
+    <td class="party-cell"><strong>${escapeHtml(payment.debtor)}</strong><small>to ${escapeHtml(payment.creditor)}</small></td>
+    <td>${money(payment.amount, payment.source)}</td>
+    <td><strong>${escapeHtml(demoActors[payment.createdBy]?.name || payment.createdBy || 'USR-MAKER-01')}</strong><small class="queue-subline">${approvals ? 'Creator · maker' : escapeHtml(payment.caseId || 'Case pending')}</small></td>
+    <td>${approvals ? `<span class="status approval">Approval required</span>` : (payment.screening?.signals || []).map(signal => `<span class="signal-tag">${escapeHtml(signal)}</span>`).join('')}</td>
+    <td><div class="decision-actions">${!canDecide ? '<span class="view-only">View only</span>' : approvals ? `<button class="button primary compact-button" data-action="open-decision" data-kind="approval" data-decision="approve" data-id="${escapeHtml(payment.id)}">Approve</button><button class="button compact-button" data-action="open-decision" data-kind="approval" data-decision="reject" data-id="${escapeHtml(payment.id)}">Reject</button>` : `<button class="button primary compact-button" data-action="open-decision" data-kind="screening" data-decision="clear" data-id="${escapeHtml(payment.id)}">Clear</button><button class="button compact-button" data-action="open-decision" data-kind="screening" data-decision="reject" data-id="${escapeHtml(payment.id)}">Reject</button>`}</div></td>
+  </tr>`).join('') : '<tr><td colspan="6"><div class="table-empty"><strong>Queue is clear</strong><span>No payments are waiting for this decision.</span></div></td></tr>';
+  const modal = `<dialog class="decision-dialog" id="decision-dialog"><div class="dialog-heading"><div class="dialog-icon">✓</div><div><strong id="decision-title">Record decision</strong><small id="decision-subtitle">Payment</small></div><button class="dialog-close" data-action="close-decision" aria-label="Close dialog">×</button></div><label class="form-field" for="decision-reason"><span>Decision reason <em>*</em></span><textarea id="decision-reason" minlength="5" maxlength="500" required placeholder="Record the evidence or rationale for your decision."></textarea><small>5–500 characters · saved to the payment audit timeline</small></label><div class="form-error" id="decision-error" role="alert" hidden></div><div class="dialog-actions"><button class="button" data-action="close-decision">Cancel</button><button class="button primary" data-action="confirm-decision">Record decision</button></div></dialog>`;
+  return `${heading(title, instructions)}<div class="ai-disclaimer">Local role: <strong>${escapeHtml(selectedActor().role)}</strong>. This decision is recorded with the actor, reason, and timestamp. It does not dispatch funds.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Payment</th><th>Parties</th><th>Amount</th><th>Maker / case</th><th>${approvals ? 'Policy' : 'Screening signals'}</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${payments.length} item${payments.length === 1 ? '' : 's'} · synthetic local queue</span><span>Human disposition required</span></div></div>${modal}`;
+}
+
+function roleRequiredPage(role, page) {
+  const title = pageNames[page];
+  pageContent.innerHTML = `${heading(title, 'Choose the matching local demo role from the profile menu to access this queue.')}<div class="card page-panel role-notice"><div class="panel-title">Role required</div><p>This workbench is available to the ${role} role. The backend checks this role for queue access and decision commands.</p><label class="form-field"><span>Switch demo role</span><select id="role-shortcut">${Object.entries(demoActors).map(([id, actor]) => `<option value="${id}" ${id === selectedActorId() ? 'selected' : ''}>${escapeHtml(actor.role)}</option>`).join('')}</select></label></div>`;
+}
+
+async function renderApprovalQueue() {
+  if (!['Payment checker', 'Payment operations'].includes(selectedActor().role)) {
+    roleRequiredPage('Payment checker or operations', 'approvals');
+    return;
+  }
+  const payments = await get('/api/approvals/queue');
+  pageContent.innerHTML = reviewQueueHtml(payments, 'approval');
+}
+
+async function renderComplianceQueue() {
+  if (!['Compliance analyst', 'Payment operations'].includes(selectedActor().role)) {
+    roleRequiredPage('Compliance analyst or operations', 'compliance');
+    return;
+  }
+  const payments = await get('/api/compliance/reviews');
+  pageContent.innerHTML = reviewQueueHtml(payments, 'screening');
 }
 
 async function renderAI() {
@@ -271,6 +326,8 @@ async function render() {
     else if (paymentId) await loadPaymentDetail(paymentId);
     else if (page === 'overview') await renderOverview();
     else if (page === 'payments') await renderPayments();
+    else if (page === 'approvals') await renderApprovalQueue();
+    else if (page === 'compliance') await renderComplianceQueue();
     else if (page === 'ai-insights') await renderAI();
     else renderPlaceholder(page);
   } catch (error) {
@@ -301,6 +358,35 @@ document.addEventListener('click', async event => {
   } else if (action === 'submit-existing-payment') {
     try { await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/submit`, {}, `submit:${crypto.randomUUID()}`); toast('Payment submitted to the next local workflow stage.'); await render(); }
     catch (error) { toast(error.message); }
+  } else if (action === 'open-decision') {
+    const dialog = document.querySelector('#decision-dialog');
+    dialog.dataset.kind = button.dataset.kind;
+    dialog.dataset.decision = button.dataset.decision;
+    dialog.dataset.paymentId = button.dataset.id;
+    document.querySelector('#decision-title').textContent = button.dataset.decision === 'approve' ? 'Approve payment' : button.dataset.decision === 'clear' ? 'Clear screening review' : 'Reject payment';
+    document.querySelector('#decision-subtitle').textContent = `${button.dataset.id} · ${selectedActor().name}`;
+    document.querySelector('#decision-reason').value = '';
+    document.querySelector('#decision-error').hidden = true;
+    dialog.showModal();
+  } else if (action === 'close-decision') {
+    document.querySelector('#decision-dialog').close();
+  } else if (action === 'confirm-decision') {
+    const dialog = document.querySelector('#decision-dialog');
+    const reason = document.querySelector('#decision-reason').value.trim();
+    const error = document.querySelector('#decision-error');
+    if (reason.length < 5) { error.textContent = 'Enter a reason with at least 5 characters.'; error.hidden = false; return; }
+    const command = dialog.dataset.kind === 'approval' ? 'approval' : 'screening-disposition';
+    const path = `/api/payments/${encodeURIComponent(dialog.dataset.paymentId)}/${command}`;
+    button.disabled = true;
+    try {
+      await post(path, { decision: dialog.dataset.decision, reason }, `${command}:${crypto.randomUUID()}`);
+      dialog.close();
+      toast('Decision recorded in the payment audit timeline.');
+      await render();
+    } catch (decisionError) {
+      error.textContent = decisionError.message;
+      error.hidden = false;
+    } finally { button.disabled = false; }
   }
   else if (action === 'clear-payment-filters') { document.querySelector('#payment-filters').reset(); await loadPaymentResults(1); }
   else if (action === 'retry-payments') await loadPaymentResults(paymentPage)
@@ -325,6 +411,12 @@ document.addEventListener('input', event => {
   window.paymentFilterTimer = setTimeout(() => loadPaymentResults(1), 250);
 });
 document.addEventListener('change', event => {
+  if (event.target.id === 'demo-role' || event.target.id === 'role-shortcut') {
+    localStorage.setItem('crossflow-demo-actor', event.target.value);
+    syncDemoRole();
+    render();
+    return;
+  }
   if (event.target.id === 'init-corridor') {
     currentQuote = null;
     updateCurrencyLabels();
@@ -333,6 +425,15 @@ document.addEventListener('change', event => {
   }
   if (event.target.closest('#payment-filters')) loadPaymentResults(1);
 });
+function syncDemoRole() {
+  const actorId = selectedActorId();
+  const actor = demoActors[actorId];
+  const select = document.querySelector('#demo-role');
+  if (select) select.value = actorId;
+  document.querySelector('#demo-name').textContent = actor.name;
+  document.querySelector('#demo-avatar').textContent = actor.initials;
+}
+syncDemoRole();
 document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
 window.addEventListener('hashchange', render);
 if (!location.hash) location.hash = 'overview';
