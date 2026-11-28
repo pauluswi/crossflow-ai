@@ -30,6 +30,23 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
 - Local JSON endpoints: `/api/health`, `/api/dashboard`, `/api/payments`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
+## Project structure
+
+```text
+src/
+├── ai/            # Local advisory provider interface and deterministic mock
+├── analytics/     # Dashboard read model
+├── data/          # Repeatable synthetic seed fixtures
+├── http/          # HTTP app, routing, and standard API error response
+├── operations/    # Operational queues and case-facing services
+├── payments/      # Payment query and domain-facing service
+└── store/         # In-memory application state and reset lifecycle
+public/            # Browser UI assets
+server.mjs         # Local process entry point
+```
+
+Shared payment statuses, corridor values, and JSDoc data shapes are declared in `src/contracts.mjs`. API errors use the envelope `{ "error": { "code", "message", "requestId" } }`; validation errors may also include `details`.
+
 ## Architecture and requirements
 
 See [docs/arc42.md](docs/arc42.md) and [docs/REQUIREMENT.md](docs/REQUIREMENT.md). AI examples are mock recommendations; they do not change payment state. All content is synthetic.
