@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
 import { ApiError } from '../http/api-error.mjs';
 import { createIndicativeQuote, validateAndNormalizeInstruction } from '../fx/mock-fx-provider.mjs';
+import { MockScreeningProvider } from '../compliance/mock-screening-provider.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 
 const PAGE_SIZES = [5, 10, 25, 50];
 
 function timelineFor(payment) {
+  if (Array.isArray(payment.auditTrail)) return payment.auditTrail;
   const start = Date.parse(payment.createdAt);
   const events = [];
   let sequence = 0;
@@ -72,6 +74,37 @@ function timelineFor(payment) {
   return finish();
 }
 
+function appendAuditEvent(payment, { type, label, actorId, reason, previousStatus, newStatus, occurredAt = new Date() }) {
+  const sequence = (payment.auditTrail?.length || 0) + 1;
+  return [...(payment.auditTrail || []), {
+    id: `${payment.id}-EVT-${String(sequence).padStart(2, '0')}`,
+    paymentId: payment.id,
+    type,
+    label,
+    actorId,
+    occurredAt: occurredAt.toISOString(),
+    reason,
+    correlationId: `CORR-${payment.id.slice(-5)}`,
+    ...(previousStatus ? { previousStatus } : {}),
+    ...(newStatus ? { newStatus } : {}),
+  }];
+}
+
+function meetsApprovalThreshold(payment) {
+  const thresholdsMinor = { IDR: 1_000_000_000n, EUR: 10_000_000n, SGD: 15_000_000n };
+  const scale = payment.source === 'IDR' ? 0 : 2;
+  const [whole, fraction = ''] = payment.amount.split('.');
+  const amountMinor = BigInt(whole) * 10n ** BigInt(scale) + BigInt((fraction + '0'.repeat(scale)).slice(0, scale) || '0');
+  return amountMinor >= thresholdsMinor[payment.source];
+}
+
+function requireDecisionReason(reason) {
+  if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
+    throw ApiError.badRequest('A decision reason of 5–500 characters is required.', { field: 'reason', minLength: 5, maxLength: 500 });
+  }
+  return reason.trim();
+}
+
 function messageReferences(payment) {
   const suffix = payment.id.slice(-5);
   return [
@@ -81,8 +114,9 @@ function messageReferences(payment) {
 }
 
 export class PaymentService {
-  constructor(store = memoryStore) {
+  constructor(store = memoryStore, screeningProvider = new MockScreeningProvider()) {
     this.store = store;
+    this.screeningProvider = screeningProvider;
   }
 
   list({ query = '', status = '', corridor = '', from = '', to = '', page = 1, pageSize = 10 } = {}) {
@@ -129,29 +163,133 @@ export class PaymentService {
     return createIndicativeQuote(corridor, amount);
   }
 
-  createDraft(instruction) {
+  createDraft(instruction, actorId = 'USR-MAKER-01') {
     const now = new Date();
-    const payment = {
+    let payment = {
       id: `CF-2026-${randomUUID().slice(0, 6).toUpperCase()}`,
       ...validateAndNormalizeInstruction(instruction),
       updated: 'just now',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
+      createdBy: actorId,
+      approvalRequired: false,
+      approvalStatus: 'not_evaluated',
+      screeningStatus: 'not_screened',
     };
+    payment.auditTrail = appendAuditEvent(payment, {
+      type: 'payment.created', label: 'Payment draft created', actorId,
+      reason: 'Maker saved a validated payment instruction as a draft.', newStatus: 'DRAFT', occurredAt: now,
+    });
     return this.store.createPayment(payment);
   }
 
-  submit(paymentId) {
+  submit(paymentId, actorId = 'USR-MAKER-01') {
     const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
     if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
     if (payment.status !== 'Draft') {
       throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'Only a draft payment can be submitted.', { currentStatus: payment.status });
     }
+    if (payment.createdBy !== actorId) {
+      throw ApiError.conflict('maker_mismatch', 'Only the payment maker who created this draft can submit it.');
+    }
     if (Date.parse(payment.quote.validUntil) <= Date.now()) {
       throw ApiError.conflict(API_ERROR_CODES.QUOTE_EXPIRED, 'The simulated FX quote expired. Refresh the quote before submitting.');
     }
     const now = new Date();
-    return this.store.updatePayment(paymentId, { status: 'Submitted', updated: 'just now', updatedAt: now.toISOString() });
+    const screening = this.screeningProvider.screen({ creditor: payment.creditor, creditorAccount: payment.creditorAccount, now });
+    const approvalRequired = meetsApprovalThreshold(payment);
+    const status = screening.status === 'review' ? 'Screening review' : approvalRequired ? 'Approval required' : 'Ready for routing';
+    const lifecycleStatus = screening.status === 'review' ? 'PENDING_REVIEW' : approvalRequired ? 'PENDING_APPROVAL' : 'READY_FOR_ROUTING';
+    let updated = {
+      ...payment,
+      status,
+      updated: 'just now',
+      updatedAt: now.toISOString(),
+      screening,
+      screeningStatus: screening.status,
+      approvalRequired,
+      approvalStatus: approvalRequired ? 'pending' : 'not_required',
+      risk: screening.status === 'review' ? 'Review' : payment.risk,
+      ...(screening.status === 'review' ? { caseId: `CASE-${payment.id}` } : {}),
+    };
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: 'payment.submitted', label: 'Payment submitted', actorId,
+      reason: 'Maker submitted the draft for validation and control checks.', previousStatus: 'DRAFT', newStatus: 'SUBMITTED', occurredAt: now,
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: 'payment.validated', label: 'Validation completed', actorId: 'SVC-PAYMENT',
+      reason: 'Required fields, amount limits, and corridor rules passed.', previousStatus: 'SUBMITTED', newStatus: 'VALIDATING', occurredAt: now,
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: 'payment.screening-completed', label: screening.status === 'review' ? 'Screening review required' : 'Screening cleared', actorId: screening.provider,
+      reason: screening.signals.length ? screening.signals.join('; ') : 'No configured synthetic screening pattern matched.', previousStatus: 'VALIDATING', newStatus: screening.status === 'review' ? 'PENDING_REVIEW' : 'SCREENED', occurredAt: now,
+    });
+    if (screening.status === 'review') {
+      updated.auditTrail = appendAuditEvent(updated, {
+        type: 'operations.case-created', label: 'Compliance case created', actorId: 'SVC-OPERATIONS',
+        reason: `Case ${updated.caseId} created for analyst review.`, previousStatus: 'PENDING_REVIEW', newStatus: 'PENDING_REVIEW', occurredAt: now,
+      });
+    } else if (approvalRequired) {
+      updated.auditTrail = appendAuditEvent(updated, {
+        type: 'payment.approval-requested', label: 'Checker approval requested', actorId: 'SVC-POLICY',
+        reason: `Amount meets the ${payment.source} maker-checker threshold.`, previousStatus: 'SCREENED', newStatus: 'PENDING_APPROVAL', occurredAt: now,
+      });
+    } else {
+      updated.auditTrail = appendAuditEvent(updated, {
+        type: 'payment.ready-for-routing', label: 'Ready for routing', actorId: 'SVC-POLICY',
+        reason: 'Screening cleared and no checker approval threshold applies.', previousStatus: 'SCREENED', newStatus: 'READY_FOR_ROUTING', occurredAt: now,
+      });
+    }
+    return this.store.updatePayment(paymentId, updated);
+  }
+
+  decideApproval(paymentId, { decision, reason }, actorId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (payment.status !== 'Approval required' || payment.approvalStatus !== 'pending') {
+      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_DRAFT, 'This payment is not waiting for checker approval.', { currentStatus: payment.status });
+    }
+    if (!['approve', 'reject'].includes(decision)) {
+      throw ApiError.badRequest('Decision must be approve or reject.', { field: 'decision', allowedValues: ['approve', 'reject'] });
+    }
+    const cleanReason = requireDecisionReason(reason);
+    const now = new Date();
+    const approved = decision === 'approve';
+    const status = approved ? 'Ready for routing' : 'Rejected';
+    let updated = this.store.updatePayment(paymentId, {
+      status, approvalStatus: approved ? 'approved' : 'rejected', approval: { decision, reason: cleanReason, actorId, decidedAt: now.toISOString() }, updated: 'just now', updatedAt: now.toISOString(),
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: `payment.approval-${decision}d`, label: approved ? 'Checker approved payment' : 'Checker rejected payment', actorId,
+      reason: cleanReason, previousStatus: 'PENDING_APPROVAL', newStatus: approved ? 'READY_FOR_ROUTING' : 'REJECTED', occurredAt: now,
+    });
+    return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
+  }
+
+  decideScreening(paymentId, { decision, reason }, actorId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (payment.status !== 'Screening review' || payment.screeningStatus !== 'review') {
+      throw ApiError.conflict('screening_not_pending', 'This payment is not waiting for compliance disposition.', { currentStatus: payment.status });
+    }
+    if (!['clear', 'reject'].includes(decision)) {
+      throw ApiError.badRequest('Decision must be clear or reject.', { field: 'decision', allowedValues: ['clear', 'reject'] });
+    }
+    const cleanReason = requireDecisionReason(reason);
+    const now = new Date();
+    const cleared = decision === 'clear';
+    const status = cleared ? (payment.approvalRequired ? 'Approval required' : 'Ready for routing') : 'Rejected';
+    let updated = this.store.updatePayment(paymentId, {
+      status,
+      screeningStatus: cleared ? 'cleared_by_analyst' : 'rejected',
+      screeningDisposition: { decision, reason: cleanReason, actorId, decidedAt: now.toISOString() },
+      updated: 'just now', updatedAt: now.toISOString(),
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: `compliance.screening-${decision}`, label: cleared ? 'Analyst cleared screening review' : 'Analyst rejected payment', actorId,
+      reason: cleanReason, previousStatus: 'PENDING_REVIEW', newStatus: cleared ? (payment.approvalRequired ? 'PENDING_APPROVAL' : 'READY_FOR_ROUTING') : 'REJECTED', occurredAt: now,
+    });
+    return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
   }
 
   refreshQuote(paymentId) {

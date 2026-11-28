@@ -2,8 +2,8 @@
  * Shared vocabulary and data shapes for the local simulation.
  *
  * @typedef {'ID → EU' | 'EU → ID' | 'ID → SG' | 'SG → ID'} Corridor
- * @typedef {'Draft' | 'Submitted' | 'Settled' | 'Screening review' | 'Network pending' | 'Reconciliation' | 'Approval required' | 'Returned'} PaymentStatus
- * @typedef {'DRAFT' | 'SUBMITTED' | 'VALIDATING' | 'PENDING_APPROVAL' | 'APPROVED' | 'PENDING_REVIEW' | 'SCREENED' | 'FX_QUOTED' | 'ROUTED' | 'DISPATCHED' | 'NETWORK_PENDING' | 'SETTLEMENT_PENDING' | 'SETTLED' | 'RECONCILIATION_PENDING' | 'RECONCILED' | 'RETURNED'} LifecycleState
+ * @typedef {'Draft' | 'Submitted' | 'Ready for routing' | 'Approval required' | 'Screening review' | 'Rejected' | 'Settled' | 'Network pending' | 'Reconciliation' | 'Returned'} PaymentStatus
+ * @typedef {'DRAFT' | 'SUBMITTED' | 'VALIDATING' | 'PENDING_APPROVAL' | 'APPROVED' | 'PENDING_REVIEW' | 'SCREENED' | 'READY_FOR_ROUTING' | 'FX_QUOTED' | 'ROUTED' | 'DISPATCHED' | 'NETWORK_PENDING' | 'SETTLEMENT_PENDING' | 'SETTLED' | 'RECONCILIATION_PENDING' | 'RECONCILED' | 'RETURNED' | 'REJECTED'} LifecycleState
  * @typedef {'Low' | 'Review' | 'Elevated'} RiskLevel
  * @typedef {Object} Payment
  * @property {string} id
@@ -39,6 +39,8 @@
 export const PAYMENT_STATUSES = Object.freeze([
   'Draft',
   'Submitted',
+  'Ready for routing',
+  'Rejected',
   'Settled',
   'Screening review',
   'Network pending',
