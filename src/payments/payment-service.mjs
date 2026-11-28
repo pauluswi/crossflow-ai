@@ -3,11 +3,12 @@ import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
 import { ApiError } from '../http/api-error.mjs';
 import { createIndicativeQuote, validateAndNormalizeInstruction } from '../fx/mock-fx-provider.mjs';
 import { MockScreeningProvider } from '../compliance/mock-screening-provider.mjs';
+import { MockNetworkSimulator } from '../network/mock-network-simulator.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 
 const PAGE_SIZES = [5, 10, 25, 50];
 
-function timelineFor(payment) {
+export function timelineFor(payment) {
   if (Array.isArray(payment.auditTrail)) return payment.auditTrail;
   const start = Date.parse(payment.createdAt);
   const events = [];
@@ -74,7 +75,7 @@ function timelineFor(payment) {
   return finish();
 }
 
-function appendAuditEvent(payment, { type, label, actorId, reason, previousStatus, newStatus, occurredAt = new Date() }) {
+export function appendAuditEvent(payment, { type, label, actorId, reason, previousStatus, newStatus, occurredAt = new Date() }) {
   const sequence = (payment.auditTrail?.length || 0) + 1;
   return [...(payment.auditTrail || []), {
     id: `${payment.id}-EVT-${String(sequence).padStart(2, '0')}`,
@@ -107,16 +108,20 @@ function requireDecisionReason(reason) {
 
 function messageReferences(payment) {
   const suffix = payment.id.slice(-5);
+  const generatedNetworkMessage = payment.networkInstruction?.message;
   return [
     { type: 'pain.001', messageId: `MSG-PAIN001-${suffix}`, direction: 'Inbound', status: 'Validated', networkReference: null },
-    { type: 'pacs.008', messageId: `MSG-PACS008-${suffix}`, direction: 'Outbound', status: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? 'Not generated' : 'Generated', networkReference: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? null : `SIM-NET-${suffix}` },
+    generatedNetworkMessage
+      ? { ...generatedNetworkMessage, direction: 'Outbound', networkReference: payment.networkInstruction.networkReference }
+      : { type: 'pacs.008', messageId: `MSG-PACS008-${suffix}`, direction: 'Outbound', status: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? 'Not generated' : 'Generated · fixture reference', networkReference: ['approval', 'review', 'payment-initiation'].includes(payment.scenario) ? null : `SIM-NET-${suffix}` },
   ];
 }
 
 export class PaymentService {
-  constructor(store = memoryStore, screeningProvider = new MockScreeningProvider()) {
+  constructor(store = memoryStore, screeningProvider = new MockScreeningProvider(), networkSimulator = new MockNetworkSimulator()) {
     this.store = store;
     this.screeningProvider = screeningProvider;
+    this.networkSimulator = networkSimulator;
   }
 
   list({ query = '', status = '', corridor = '', from = '', to = '', page = 1, pageSize = 10 } = {}) {
@@ -308,6 +313,71 @@ export class PaymentService {
       });
     }
     return payment;
+  }
+
+  dispatch(paymentId, scenarioKey, actorId) {
+    const payment = this.assertReadyForRouting(paymentId);
+    if (!payment.routeSelection) throw ApiError.conflict(API_ERROR_CODES.ROUTE_SELECTION_REQUIRED, 'Select an eligible route before dispatching the payment.');
+    if (payment.networkInstruction) throw ApiError.conflict(API_ERROR_CODES.NETWORK_ALREADY_DISPATCHED, 'This payment already has a simulator instruction. Do not resubmit it.');
+    const now = new Date();
+    const networkInstruction = this.networkSimulator.dispatch(payment, scenarioKey, now);
+    let updated = this.store.updatePayment(paymentId, {
+      status: networkInstruction.paymentStatus,
+      networkStatus: networkInstruction.networkStatus,
+      networkInstruction,
+      networkReference: networkInstruction.networkReference,
+      ...(scenarioKey === 'timeout' ? { caseId: `CASE-${paymentId}-TIMEOUT` } : {}),
+      updated: 'just now',
+      updatedAt: now.toISOString(),
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: 'payment.dispatched', label: 'Instruction dispatched to local network simulator', actorId,
+      reason: `Scenario ${scenarioKey}; reference ${networkInstruction.networkReference}.`,
+      previousStatus: 'READY_FOR_ROUTING', newStatus: 'DISPATCHED', occurredAt: now,
+    });
+    const outcomeEvents = {
+      accepted: [['payment.network-accepted', 'Simulator accepted · settlement pending', 'MOCK-NETWORK', 'DISPATCHED', 'NETWORK_PENDING']],
+      pending: [['payment.network-pending', 'Simulator returned pending acknowledgement', 'MOCK-NETWORK', 'DISPATCHED', 'NETWORK_PENDING']],
+      timeout: [['payment.network-timeout', 'Simulator dispatch timed out · outcome unknown', 'MOCK-NETWORK', 'DISPATCHED', 'NETWORK_PENDING']],
+      rejected: [['payment.network-rejected', 'Simulator rejected instruction', 'MOCK-NETWORK', 'DISPATCHED', 'REJECTED']],
+      returned: [
+        ['payment.network-accepted', 'Simulator accepted instruction', 'MOCK-NETWORK', 'DISPATCHED', 'NETWORK_PENDING'],
+        ['payment.returned', 'Simulator returned instruction', 'MOCK-NETWORK', 'NETWORK_PENDING', 'RETURNED'],
+      ],
+      settled: [
+        ['payment.network-accepted', 'Simulator accepted instruction', 'MOCK-NETWORK', 'DISPATCHED', 'NETWORK_PENDING'],
+        ['payment.settlement-confirmed', 'Simulated settlement confirmed', 'MOCK-SETTLEMENT', 'NETWORK_PENDING', 'SETTLED'],
+      ],
+    };
+    for (const [type, label, eventActor, previousStatus, newStatus] of outcomeEvents[scenarioKey]) {
+      updated.auditTrail = appendAuditEvent(updated, {
+        type, label, actorId: eventActor, reason: networkInstruction.reason,
+        previousStatus, newStatus, occurredAt: now,
+      });
+    }
+    if (scenarioKey === 'timeout') {
+      updated.auditTrail = appendAuditEvent(updated, {
+        type: 'operations.case-created', label: 'Ambiguous timeout escalated for investigation', actorId: 'SVC-OPERATIONS',
+        reason: `Case ${updated.caseId} created. Query the simulator reference before considering any manual action.`,
+        previousStatus: 'NETWORK_PENDING', newStatus: 'NETWORK_PENDING', occurredAt: now,
+      });
+    }
+    return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
+  }
+
+  networkStatus(paymentId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (!payment.networkInstruction) throw ApiError.conflict(API_ERROR_CODES.NETWORK_NOT_DISPATCHED, 'This payment has no simulator instruction to query.');
+    return {
+      paymentId,
+      networkReference: payment.networkInstruction.networkReference,
+      networkStatus: payment.networkInstruction.networkStatus,
+      label: payment.networkInstruction.label,
+      reason: payment.networkInstruction.reason,
+      queriedAt: new Date().toISOString(),
+      automaticResubmission: false,
+    };
   }
 
   refreshQuote(paymentId, actorId = 'USR-MAKER-01') {

@@ -6,6 +6,7 @@ import { PaymentService } from '../payments/payment-service.mjs';
 import { AnalyticsService } from '../analytics/analytics-service.mjs';
 import { OperationsService } from '../operations/operations-service.mjs';
 import { MockAiProvider } from '../ai/mock-ai-provider.mjs';
+import { RoutingService } from '../routing/routing-service.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 import { ApiError, toErrorBody } from './api-error.mjs';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
@@ -23,6 +24,7 @@ const paymentService = new PaymentService();
 const analyticsService = new AnalyticsService();
 const operationsService = new OperationsService();
 const aiProvider = new MockAiProvider();
+const routingService = new RoutingService();
 const DEMO_ACTORS = Object.freeze({
   'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
   'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
@@ -192,6 +194,14 @@ async function routeApi(request, response, url) {
     }
     return sendJson(response, 200, paymentService.getById(paymentId));
   }
+  const paymentRoutingMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(routes|network-status)$/);
+  if (paymentRoutingMatch && request.method === 'GET') {
+    let paymentId;
+    try { paymentId = decodeURIComponent(paymentRoutingMatch[1]); }
+    catch { throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' }); }
+    if (paymentRoutingMatch[2] === 'routes') return sendJson(response, 200, routingService.evaluate(paymentId));
+    return sendJson(response, 200, paymentService.networkStatus(paymentId));
+  }
   const paymentCommandMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(submit|quote)$/);
   if (paymentCommandMatch && request.method === 'POST') {
     const actor = demoActor(request);
@@ -231,6 +241,24 @@ async function routeApi(request, response, url) {
     });
     return sendJson(response, 200, result);
   }
+  const paymentExecutionMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(route|dispatch)$/);
+  if (paymentExecutionMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations']);
+    const key = requireIdempotencyKey(request);
+    let paymentId;
+    try { paymentId = decodeURIComponent(paymentExecutionMatch[1]); }
+    catch { throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' }); }
+    const command = paymentExecutionMatch[2];
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, command, paymentId, body });
+    const result = memoryStore.executeIdempotently(`payment.${command}:${key}`, fingerprint, () => {
+      if (command === 'route') routingService.select(paymentId, body, actor.id);
+      else paymentService.dispatch(paymentId, body.scenarioKey, actor.id);
+      return paymentService.getById(paymentId);
+    });
+    return sendJson(response, 200, result);
+  }
   if (url.pathname === '/api/ai/insights' && request.method === 'GET') {
     return sendJson(response, 200, aiProvider.listInsights());
   }
@@ -243,7 +271,7 @@ async function routeApi(request, response, url) {
     const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
-      || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition)$/.test(url.pathname);
+      || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();
     throw ApiError.notFound('The requested API endpoint was not found.');
   }

@@ -237,7 +237,7 @@ function renderPaymentDetailView(payment) {
   const timeline = payment.timeline.map(event => `<li class="timeline-item"><span class="timeline-marker"></span><div class="timeline-event"><div class="timeline-event-top"><strong>${escapeHtml(event.label)}</strong><time>${escapeHtml(formatDateTime(event.occurredAt))}</time></div><p>${escapeHtml(event.reason)}</p><div class="timeline-meta">${escapeHtml(event.actorId)} · ${escapeHtml(event.correlationId)}</div></div></li>`).join('');
   const messages = payment.messages.map(message => `<div class="message-row"><div class="message-type">${escapeHtml(message.type)}</div><div class="message-details"><strong>${escapeHtml(message.messageId)}</strong><small>${escapeHtml(message.direction)} · ${escapeHtml(message.status)}${message.networkReference ? ` · ${escapeHtml(message.networkReference)}` : ''}</small></div><span class="message-badge">SIM</span></div>`).join('');
   pageContent.innerHTML = `${heading(payment.id, `${payment.corridor} · Updated ${escapeHtml(payment.updated)}`, detailActions)}
-    <div class="detail-status-banner"><div><span class="status ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span><span class="detail-banner-copy">Payment instruction · <strong>${escapeHtml(payment.scenario)} scenario</strong></span></div><span class="simulation-tag"><i></i> SIMULATED PAYMENT</span></div>
+    <div class="detail-status-banner"><div><span class="status ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span><span class="detail-banner-copy">Payment instruction · <strong>${escapeHtml(payment.networkInstruction?.scenarioKey || payment.scenario)} scenario</strong></span></div><span class="simulation-tag"><i></i> SIMULATED PAYMENT</span></div>
     <div class="detail-grid"><div class="detail-main">
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment overview</div><div class="panel-subtitle">Instruction and party information</div></div><span class="detail-risk risk-${payment.risk.toLowerCase()}">● &nbsp;${escapeHtml(payment.risk)} risk</span></div>
         <div class="amount-block"><span>Sender amount</span><strong>${escapeHtml(amount)}</strong><small>Beneficiary currency: ${escapeHtml(payment.target)}${payment.quote ? ` · receives ${money(payment.quote.targetAmount, payment.quote.targetCurrency)}` : ''}</small></div>
@@ -247,7 +247,8 @@ function renderPaymentDetailView(payment) {
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment timeline</div><div class="panel-subtitle">Recorded lifecycle events for this deterministic scenario</div></div><span class="timeline-count">${payment.timeline.length} events</span></div><ol class="timeline">${timeline}</ol></section>
     </div><aside class="detail-side">
       ${payment.quote ? `<section class="card detail-card"><div class="panel-title">FX quote snapshot</div><div class="panel-subtitle">Simulated indicative quote · ${escapeHtml(payment.quote.quoteId)}</div><div class="quote-line"><span>Transfer fee</span><strong>${money(payment.quote.feeAmount, payment.quote.sourceCurrency)}</strong></div><div class="quote-line"><span>Total debit</span><strong>${money(payment.quote.totalDebit, payment.quote.sourceCurrency)}</strong></div><div class="quote-line"><span>Beneficiary amount</span><strong>${money(payment.quote.targetAmount, payment.quote.targetCurrency)}</strong></div><div class="quote-rate"><span>Rate</span><strong>1 ${payment.quote.sourceCurrency} = ${payment.quote.rate} ${payment.quote.targetCurrency}</strong></div><div class="detail-note">${payment.quote.simulated ? 'Simulated · ' : ''}Valid until ${escapeHtml(formatDateTime(payment.quote.validUntil))}</div></section>` : ''}
-      <section class="card detail-card"><div class="panel-title">Route decision</div><div class="panel-subtitle">Deterministic simulator route</div><div class="route-summary"><span class="route-icon">⌁</span><div><strong>${escapeHtml(payment.route)}</strong><small>${escapeHtml(payment.corridor)} · local route mock</small></div></div><div class="detail-note">Route information represents a configured demo fixture. No external network is contacted.</div></section>
+      <section class="card detail-card"><div class="panel-title">Route decision</div><div class="panel-subtitle">Deterministic simulator route</div><div class="route-summary"><span class="route-icon">⌁</span><div><strong>${escapeHtml(payment.route)}</strong><small>${escapeHtml(payment.corridor)} · local route mock</small></div></div>${payment.routeSelection ? `<div class="detail-note">Selected by ${escapeHtml(payment.routeSelection.actorId)} · ${escapeHtml(payment.routeSelection.estimatedSettlement)} · fee ${money(payment.routeSelection.feeAmount, payment.routeSelection.feeCurrency)}${payment.routeSelection.manualOverride ? ` · override: ${escapeHtml(payment.routeSelection.reason)}` : ''}</div>` : `<div class="detail-note">Route information represents a configured demo fixture. No external network is contacted.</div>`}${payment.status === 'Ready for routing' ? `<button class="panel-link" data-action="open-routing" data-id="${escapeHtml(payment.id)}">Compare routes &amp; dispatch →</button>` : ''}</section>
+      ${payment.networkInstruction ? `<section class="card detail-card"><div class="panel-title">Network simulator</div><div class="panel-subtitle">${escapeHtml(payment.networkInstruction.label)}</div><div class="route-summary"><span class="route-icon">↗</span><div><strong>${escapeHtml(payment.networkInstruction.networkReference)}</strong><small>${escapeHtml(payment.networkInstruction.scenarioKey)} · ${escapeHtml(payment.networkInstruction.networkStatus)}</small></div></div><div class="detail-note">${escapeHtml(payment.networkInstruction.reason)}${payment.caseId ? ` · Investigation case ${escapeHtml(payment.caseId)}` : ''}</div>${payment.networkInstruction.networkStatus === 'unknown' ? `<button class="button" data-action="query-network-status" data-id="${escapeHtml(payment.id)}">Query simulator status</button>` : ''}<details class="xml-preview"><summary>View representative pacs.008 XML</summary><pre>${escapeHtml(payment.networkInstruction.message.xml)}</pre></details></section>` : ''}
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Message references</div><div class="panel-subtitle">Representative ISO 20022 identifiers</div></div></div>${messages}<div class="detail-note">Message references are synthetic. XML generation and schema validation are planned separately.</div></section>
       <section class="card detail-card"><div class="panel-title">Risk context</div><div class="panel-subtitle">Rule result from the local fixture</div><div class="risk-context"><span class="risk-dot risk-${payment.risk.toLowerCase()}"></span><div><strong>${escapeHtml(payment.risk)} risk</strong><small>${payment.risk === 'Elevated' ? 'Amount and policy fixture requires checker review.' : payment.risk === 'Review' ? 'Synthetic screening fixture requires analyst review.' : 'No elevated rule signal in this synthetic scenario.'}</small></div></div><button class="panel-link" data-page-link="ai-insights">View AI insights →</button></section>
     </aside></div>`;
@@ -300,6 +301,28 @@ async function renderComplianceQueue() {
   pageContent.innerHTML = reviewQueueHtml(payments, 'screening');
 }
 
+async function renderRoutingQueue() {
+  if (selectedActor().role !== 'Payment operations') {
+    roleRequiredPage('Payment operations', 'routing');
+    return;
+  }
+  const result = await get('/api/payments?status=Ready%20for%20routing&pageSize=25');
+  const rows = result.items.length ? result.items.map(payment => `<tr><td><button class="payment-id table-id-button" data-action="payment-detail" data-id="${escapeHtml(payment.id)}">${escapeHtml(payment.id)}</button></td><td class="party-cell"><strong>${escapeHtml(payment.debtor)}</strong><small>to ${escapeHtml(payment.creditor)}</small></td><td>${escapeHtml(payment.corridor)}</td><td>${money(payment.amount, payment.source)}</td><td>${payment.routeSelection ? `<span class="status ready">${escapeHtml(payment.routeSelection.routeName)}</span>` : '<span class="status submitted">Awaiting route evaluation</span>'}</td><td><button class="button primary compact-button" data-action="route-evaluate" data-id="${escapeHtml(payment.id)}">Compare routes →</button></td></tr>`).join('') : '<tr><td colspan="6"><div class="table-empty"><strong>No payments ready for routing</strong><span>Clear any required compliance review and checker approval first.</span></div></td></tr>';
+  pageContent.innerHTML = `${heading('FX & routing', 'Compare eligible local routes, select a policy route, then run a deterministic network scenario.')}<div class="ai-disclaimer">A payment can only be routed after screening and approval controls are clear. Network dispatch is a local simulation.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Payment</th><th>Parties</th><th>Corridor</th><th>Amount</th><th>Selected route</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${result.total} ready payment${result.total === 1 ? '' : 's'}</span><span>Policy eligibility is deterministic</span></div></div>`;
+}
+
+async function renderRouteEvaluation(paymentId) {
+  if (selectedActor().role !== 'Payment operations') {
+    roleRequiredPage('Payment operations', 'routing');
+    return;
+  }
+  const [payment, evaluation] = await Promise.all([get(`/api/payments/${encodeURIComponent(paymentId)}`), get(`/api/payments/${encodeURIComponent(paymentId)}/routes`)]);
+  const cards = evaluation.candidates.map(route => `<article class="card route-card ${route.eligible ? '' : 'ineligible'} ${evaluation.selection?.routeId === route.id ? 'selected' : ''}"><div class="route-card-head"><div><span class="route-icon">⌁</span><div><h3>${escapeHtml(route.name)}</h3><small>${escapeHtml(route.id)}</small></div></div>${route.id === evaluation.recommendedRouteId ? '<span class="recommended-pill">POLICY PICK</span>' : ''}</div><div class="route-metrics"><div><span>Estimated fee</span><strong>${money(route.feeAmount, route.feeCurrency)}</strong></div><div><span>Settlement estimate</span><strong>${escapeHtml(route.estimatedSettlement)}</strong></div><div><span>FX impact</span><strong>${route.fxImpactBps} bps</strong></div><div><span>Cut-off</span><strong>${escapeHtml(route.cutOff)}</strong></div></div><ul class="route-reasons">${route.reasonCodes.map(reason => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>${route.eligible ? `<button class="button ${route.id === evaluation.selection?.routeId ? '' : 'primary'} route-select-button" data-action="select-route" data-id="${escapeHtml(paymentId)}" data-route-id="${escapeHtml(route.id)}">${evaluation.selection?.routeId === route.id ? 'Selected route' : 'Select this route'}</button>` : '<span class="ineligible-label">Not eligible for this payment</span>'}</article>`).join('');
+  const selected = evaluation.selection;
+  const scenarios = ['settled', 'accepted', 'pending', 'timeout', 'rejected', 'returned'];
+  pageContent.innerHTML = `${heading(`Route comparison · ${payment.id}`, `${payment.corridor} · ${money(payment.amount, payment.source)} · controls cleared`, '<button class="button" data-page-link="routing">← &nbsp;Ready payments</button>')}<div class="ai-disclaimer">Deterministic policy ranks eligible routes. Manual override requires a reason. A timeout remains ambiguous and is never automatically retried.</div><div class="route-candidate-grid">${cards}</div><div class="route-controls"><section class="card detail-card"><div class="panel-title">Manual override reason</div><div class="panel-subtitle">Required only when selecting a route other than the policy pick.</div><input class="route-reason-input" id="route-reason" maxlength="500" placeholder="Explain why you selected another eligible route"></section><section class="card detail-card"><div class="panel-title">Network simulator scenario</div><div class="panel-subtitle">The scenario key makes this local outcome deterministic.</div><div class="dispatch-controls"><select class="select-control" id="network-scenario">${scenarios.map(scenario => `<option value="${scenario}">${scenario === 'settled' ? 'Accepted and settled' : scenario[0].toUpperCase() + scenario.slice(1)}</option>`).join('')}</select><button class="button primary" data-action="dispatch-network" data-id="${escapeHtml(paymentId)}" ${selected ? '' : 'disabled'}>Dispatch selected route →</button></div><div class="detail-note">Dispatch is idempotent. If a timeout occurs, query its simulator reference; do not resubmit the instruction.</div></section></div>`;
+}
+
 async function renderAI() {
   const rows = await get('/api/ai/insights');
   pageContent.innerHTML = `${heading('AI insights', 'Explainable decision support for payment risk, routing, delays, and reconciliation.', '<button class="button" data-action="refresh-ai">↻ &nbsp;Refresh assessments</button>')}<div class="ai-disclaimer">✳ &nbsp;AI recommendations are advisory only. Deterministic policy and authorized human decisions remain in control of payment actions.</div><div class="ai-grid">${rows.map(item => `<article class="card ai-card"><div class="ai-card-top"><div class="insight-icon ${item.tone}">${item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲'}</div><div class="ai-type">${escapeHtml(item.type)}</div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.detail)}</p><div class="ai-meta"><span>Payment <b class="payment-id">${escapeHtml(item.payment)}</b></span><span>${escapeHtml(item.model)}</span></div><button class="button" data-action="ai-action" data-label="${escapeHtml(item.action)}">${escapeHtml(item.action)} &nbsp;↗</button></article>`).join('')}</div><div class="card panel insights-preview" style="margin-top:14px"><div class="panel-title">Assessment governance</div><div class="panel-subtitle">Each local mock assessment includes rationale, confidence, source references, and version metadata.</div><div class="ai-meta" style="margin-top:14px"><span>Provider: Local deterministic mock</span><span>Last updated: just now</span><span>Mode: Read-only advisory</span></div></div>`;
@@ -317,8 +340,9 @@ async function render() {
   const [page, ...routeParts] = route.split('/');
   const isInitiation = page === 'payments' && routeParts[0] === 'new';
   const paymentId = page === 'payments' && routeParts.length && !isInitiation ? routeParts.join('/') : '';
+  const routePaymentId = page === 'routing' ? routeParts.join('/') : '';
   navLinks.forEach(link => link.classList.toggle('active', link.dataset.page === (paymentId || isInitiation ? 'payments' : page)));
-  document.querySelector('#crumb-current').textContent = paymentId ? 'Payment details' : isInitiation ? 'New payment' : (pageNames[page] || 'Overview');
+  document.querySelector('#crumb-current').textContent = paymentId ? 'Payment details' : isInitiation ? 'New payment' : routePaymentId ? 'Route comparison' : (pageNames[page] || 'Overview');
   document.querySelector('#sidebar').classList.remove('open');
   pageContent.innerHTML = '<div class="loading">Loading workspace…</div>';
   try {
@@ -328,6 +352,8 @@ async function render() {
     else if (page === 'payments') await renderPayments();
     else if (page === 'approvals') await renderApprovalQueue();
     else if (page === 'compliance') await renderComplianceQueue();
+    else if (page === 'routing' && routePaymentId) await renderRouteEvaluation(routePaymentId);
+    else if (page === 'routing') await renderRoutingQueue();
     else if (page === 'ai-insights') await renderAI();
     else renderPlaceholder(page);
   } catch (error) {
@@ -348,6 +374,25 @@ document.addEventListener('click', async event => {
   else if (action === 'refresh-ai') { toast('Local AI assessments refreshed.'); await render(); }
   else if (action === 'ai-action') toast(`${button.dataset.label} · advisory only`)
   else if (action === 'payment-detail') location.hash = `payments/${encodeURIComponent(button.dataset.id)}`
+  else if (action === 'open-routing' || action === 'route-evaluate') location.hash = `routing/${encodeURIComponent(button.dataset.id)}`
+  else if (action === 'select-route') {
+    try {
+      await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/route`, { routeId: button.dataset.routeId, reason: document.querySelector('#route-reason').value }, `route:${crypto.randomUUID()}`);
+      toast('Route selection recorded.');
+      await render();
+    } catch (error) { toast(error.message); }
+  } else if (action === 'dispatch-network') {
+    try {
+      const payment = await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/dispatch`, { scenarioKey: document.querySelector('#network-scenario').value }, `dispatch:${crypto.randomUUID()}`);
+      toast(`Simulator outcome: ${payment.networkInstruction.label}`);
+      location.hash = `payments/${encodeURIComponent(payment.id)}`;
+    } catch (error) { toast(error.message); }
+  } else if (action === 'query-network-status') {
+    try {
+      const status = await get(`/api/payments/${encodeURIComponent(button.dataset.id)}/network-status`);
+      toast(`${status.networkReference} · ${status.label} · no resubmission performed`);
+    } catch (error) { toast(error.message); }
+  }
   else if (action === 'payment-page') await loadPaymentResults(Number(button.dataset.page))
   else if (action === 'request-quote') await requestQuote()
   else if (action === 'save-draft') await createPaymentDraft(false)

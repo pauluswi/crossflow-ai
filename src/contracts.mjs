@@ -64,5 +64,9 @@ export const API_ERROR_CODES = Object.freeze({
   APPROVAL_NOT_PENDING: 'approval_not_pending',
   SCREENING_NOT_PENDING: 'screening_not_pending',
   PAYMENT_CONTROLS_PENDING: 'payment_controls_pending',
+  ROUTE_INELIGIBLE: 'route_ineligible',
+  ROUTE_SELECTION_REQUIRED: 'route_selection_required',
+  NETWORK_ALREADY_DISPATCHED: 'network_already_dispatched',
+  NETWORK_NOT_DISPATCHED: 'network_not_dispatched',
   INTERNAL_ERROR: 'internal_error',
 });

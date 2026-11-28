@@ -139,7 +139,7 @@ flowchart LR
 | Payment domain | Canonical payment model, corridor validation, idempotency, lifecycle state machine, searchable/filterable paginated workbench, and payment audit timeline. |
 | Approval and compliance | Maker-checker threshold simulation, deterministic local screening outcomes, role-checked analyst/checker dispositions, reason capture, and audit timeline entries. Pending screening or approval blocks the payment from becoming ready for routing. |
 | FX and routing | Indicative quote and fee calculation using decimal strings and integer arithmetic; deterministic route eligibility and ranking. |
-| Message and network simulation | Canonical-to-XML representation, scenario-driven acceptance/pending/reject/timeout/return/settlement. |
+| Message and network simulation | Representative canonical-to-pacs.008 XML, deterministic acceptance/pending/reject/timeout/return/settlement outcomes, and simulator references. Timeouts remain ambiguous and do not trigger automatic resubmission. |
 | Ledger and reconciliation | Balanced journal creation, synthetic statement matching, analyst confirmation. |
 | Operations | Queues, cases, notes, audit events, dashboard aggregates. |
 | AI advisory | Anomaly/delay/routing/reconciliation recommendations and read-only copilot responses. |

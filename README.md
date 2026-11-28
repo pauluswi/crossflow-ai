@@ -29,6 +29,8 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Payment detail pages with parties, amount, lifecycle timeline, deterministic route context, and synthetic message references.
 - Guided payment initiation for both corridors and reverse directions, including decimal-safe mock fees/FX, saved drafts, and idempotent submission.
 - Maker-checker approval and compliance review queues with local role checks, recorded decisions, and audit timeline entries.
+- Deterministic route comparison and selection followed by scenario-driven network simulation, pacs.008 example XML, and simulator references.
+- Network scenarios include settled, accepted, pending, timeout, rejected, and returned outcomes; a timeout creates an investigation case and is never retried automatically.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
 - Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/ai/insights`, and `POST /api/demo/reset`.
@@ -44,7 +46,9 @@ src/
 ├── fx/            # Decimal-safe simulated quotes, fees, and corridor validation
 ├── http/          # HTTP app, routing, and standard API error response
 ├── operations/    # Operational queues and case-facing services
+├── network/       # Deterministic network outcomes and representative pacs.008 XML
 ├── payments/      # Payment query and domain-facing service
+├── routing/       # Eligible route ranking and manual override rules
 └── store/         # In-memory application state and reset lifecycle
 public/            # Browser UI assets
 server.mjs         # Local process entry point
