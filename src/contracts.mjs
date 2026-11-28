@@ -1,8 +1,9 @@
 /**
  * Shared vocabulary and data shapes for the local simulation.
  *
- * @typedef {'ID → EU' | 'EU → ID' | 'ID → SG' | 'SG → ID' | 'SG → EU'} Corridor
+ * @typedef {'ID → EU' | 'EU → ID' | 'ID → SG' | 'SG → ID'} Corridor
  * @typedef {'Settled' | 'Screening review' | 'Network pending' | 'Reconciliation' | 'Approval required' | 'Returned'} PaymentStatus
+ * @typedef {'DRAFT' | 'SUBMITTED' | 'VALIDATING' | 'PENDING_APPROVAL' | 'APPROVED' | 'PENDING_REVIEW' | 'SCREENED' | 'FX_QUOTED' | 'ROUTED' | 'DISPATCHED' | 'NETWORK_PENDING' | 'SETTLEMENT_PENDING' | 'SETTLED' | 'RECONCILIATION_PENDING' | 'RECONCILED' | 'RETURNED'} LifecycleState
  * @typedef {'Low' | 'Review' | 'Elevated'} RiskLevel
  * @typedef {Object} Payment
  * @property {string} id
@@ -14,6 +15,8 @@
  * @property {string} amount Decimal string; keep money out of binary floating-point arithmetic.
  * @property {PaymentStatus} status
  * @property {string} updated Human-readable fixture age for the current demo table.
+ * @property {string} createdAt ISO-8601 creation timestamp used for date filtering.
+ * @property {string} updatedAt ISO-8601 latest update timestamp.
  * @property {RiskLevel} risk
  * @property {string} route
  * @property {string} scenario Stable local simulator scenario key.
@@ -26,8 +29,8 @@
  * @property {string} occurredAt ISO-8601 timestamp.
  * @property {string} reason Human-readable reason or scenario context.
  * @property {string} correlationId Request/workflow correlation identifier.
- * @property {PaymentStatus} [previousStatus] Present when a lifecycle status changes.
- * @property {PaymentStatus} [newStatus] Present when a lifecycle status changes.
+ * @property {LifecycleState} [previousStatus] Present when a lifecycle status changes.
+ * @property {LifecycleState} [newStatus] Present when a lifecycle status changes.
  *
  * @typedef {Object} ApiErrorBody
  * @property {{code: string, message: string, requestId: string, details?: unknown}} error
@@ -42,7 +45,7 @@ export const PAYMENT_STATUSES = Object.freeze([
   'Returned',
 ]);
 
-export const CORRIDORS = Object.freeze(['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID', 'SG → EU']);
+export const CORRIDORS = Object.freeze(['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID']);
 
 export const API_ERROR_CODES = Object.freeze({
   BAD_REQUEST: 'bad_request',

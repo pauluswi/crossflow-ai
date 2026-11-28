@@ -25,10 +25,11 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 
 - Responsive operations navigation shell and local simulation environment label.
 - Analytics overview with KPIs, corridor mix, payment volume visualization, operational queues, and recent payments.
-- Payment workbench with local search/status filters and reset-to-seed action.
+- Payment workbench with text, corridor, status, and date filters; pagination; empty/error states; and reset-to-seed action.
+- Payment detail pages with parties, amount, lifecycle timeline, deterministic route context, and synthetic message references.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, `/api/payments`, `/api/ai/insights`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
 ## Project structure
 

@@ -1,44 +1,199 @@
 const pageContent = document.querySelector('#page-content');
 const navLinks = [...document.querySelectorAll('[data-page]')];
 const pageNames = { overview: 'Overview', payments: 'Payments', approvals: 'Approvals', compliance: 'Compliance', routing: 'FX & routing', reconciliation: 'Reconciliation', operations: 'Operations cases', 'ai-insights': 'AI insights', copilot: 'Operations copilot', administration: 'Administration' };
+const paymentStatuses = ['Settled', 'Screening review', 'Network pending', 'Reconciliation', 'Approval required', 'Returned'];
+const corridors = ['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID'];
+let paymentPage = 1;
+let paymentRequestSequence = 0;
+
 const money = (value, currency = 'IDR') => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const statusClass = status => ({ 'Settled': 'settled', 'Screening review': 'review', 'Network pending': 'pending', 'Reconciliation': 'reconciliation', 'Approval required': 'approval', 'Returned': 'returned' }[status] || 'pending');
 const toast = message => { document.querySelector('.toast')?.remove(); const node = document.createElement('div'); node.className = 'toast'; node.textContent = message; document.body.append(node); setTimeout(() => node.remove(), 2600); };
-async function get(path) { const response = await fetch(path); if (!response.ok) throw new Error('Unable to load local simulation data'); return response.json(); }
 
-function heading(title, subtitle, actions = '') { return `<div class="page-heading"><div><div class="eyebrow">PAYMENT OPERATIONS</div><h1>${title}</h1><p>${subtitle}</p></div><div class="heading-actions">${actions}</div></div>`; }
-function paymentRows(rows) { return rows.map(p => `<tr><td class="payment-id">${escapeHtml(p.id)}</td><td class="party-cell"><strong>${escapeHtml(p.debtor)}</strong><small>to ${escapeHtml(p.creditor)}</small></td><td>${escapeHtml(p.corridor)}</td><td>${money(p.amount, p.source)}</td><td><span class="status ${statusClass(p.status)}">${escapeHtml(p.status)}</span></td><td class="risk-${p.risk.toLowerCase()}">${escapeHtml(p.risk)}</td><td>${escapeHtml(p.updated)}</td><td><button class="panel-link" data-action="open-payment" data-id="${escapeHtml(p.id)}">View ↗</button></td></tr>`).join(''); }
-function paymentTable(rows, compact = false) { return `<div class="card table-card"><div class="panel-head"><div><div class="panel-title">${compact ? 'Recent payments' : 'Payment activity'}</div><div class="panel-subtitle">Latest payment instructions across all corridors</div></div><div class="table-controls"><label class="search-box">⌕ <input id="payment-search" placeholder="Search payments" aria-label="Search payments"></label>${compact ? '<button class="filter-button" data-page-link="payments">View all →</button>' : '<select class="select-control" id="status-filter"><option value="">All statuses</option><option>Settled</option><option>Screening review</option><option>Network pending</option><option>Approval required</option><option>Reconciliation</option><option>Returned</option></select><button class="filter-button" id="reset-demo">↻ Reset demo</button>'}</div></div><table class="data-table"><thead><tr><th>Payment ID</th><th>Parties</th><th>Corridor</th><th>Amount</th><th>Status</th><th>Risk</th><th>Updated</th><th></th></tr></thead><tbody id="payment-rows">${paymentRows(rows)}</tbody></table><div class="table-footer"><span>Showing ${rows.length} of 1,284 payments · Synthetic dataset</span><span>‹ &nbsp; 1 &nbsp; 2 &nbsp; 3 &nbsp; … &nbsp; 129 &nbsp; ›</span></div></div>`; }
-function insightMarkup(item, button = true) { return `<div class="insight-row"><div class="insight-icon ${item.tone}">${item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲'}</div><div class="insight-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small><small><span class="payment-id">${escapeHtml(item.payment)}</span> · ${escapeHtml(item.model)}</small></div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span>${button ? `<button class="panel-link" data-action="ai-action" data-label="${escapeHtml(item.action)}">↗</button>` : ''}</div>`; }
-function bars(values) { const points = values.map((v, i) => `${(i / (values.length - 1)) * 100},${100 - v}`).join(' '); const area = `0,100 ${points} 100,100`; return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Daily payment volume trend"><defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#6174dc" stop-opacity=".22"/><stop offset="100%" stop-color="#6174dc" stop-opacity="0"/></linearGradient></defs><polygon points="${area}" fill="url(#chartFill)"/><polyline points="${points}" fill="none" stroke="#586ed7" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${values.map((v,i) => `<circle cx="${(i/(values.length-1))*100}" cy="${100-v}" r="1.4" fill="#fff" stroke="#586ed7" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`; }
+async function get(path) {
+  const response = await fetch(path);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload?.error?.message || 'Unable to load local simulation data.');
+  return payload;
+}
+
+function heading(title, subtitle, actions = '') {
+  return `<div class="page-heading"><div><div class="eyebrow">PAYMENT OPERATIONS</div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div><div class="heading-actions">${actions}</div></div>`;
+}
+
+function paymentRows(rows) {
+  if (!rows.length) return '<tr><td colspan="8"><div class="table-empty"><strong>No payments match these filters</strong><span>Adjust your search or clear one or more filters.</span></div></td></tr>';
+  return rows.map(payment => `<tr>
+    <td><button class="payment-id table-id-button" data-action="payment-detail" data-id="${escapeHtml(payment.id)}">${escapeHtml(payment.id)}</button></td>
+    <td class="party-cell"><strong>${escapeHtml(payment.debtor)}</strong><small>to ${escapeHtml(payment.creditor)}</small></td>
+    <td>${escapeHtml(payment.corridor)}</td><td>${money(payment.amount, payment.source)}</td>
+    <td><span class="status ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span></td>
+    <td class="risk-${payment.risk.toLowerCase()}">${escapeHtml(payment.risk)}</td><td>${escapeHtml(payment.updated)}</td>
+    <td><button class="panel-link" data-action="payment-detail" data-id="${escapeHtml(payment.id)}">View ↗</button></td>
+  </tr>`).join('');
+}
+
+function paymentTable(rows, compact = false) {
+  return `<div class="card table-card"><div class="panel-head"><div><div class="panel-title">${compact ? 'Recent payments' : 'Payment activity'}</div><div class="panel-subtitle">${compact ? 'Latest payment instructions across all corridors' : 'Payment instructions matching your filters'}</div></div>${compact ? '<button class="filter-button" data-page-link="payments">View all →</button>' : ''}</div>
+    <table class="data-table"><thead><tr><th>Payment ID</th><th>Parties</th><th>Corridor</th><th>Amount</th><th>Status</th><th>Risk</th><th>Updated</th><th></th></tr></thead><tbody>${paymentRows(rows)}</tbody></table>
+    ${compact ? '<div class="table-footer"><span>Synthetic payment sample</span><span>Local simulation</span></div>' : ''}</div>`;
+}
+
+function insightMarkup(item, showAction = true) {
+  const symbol = item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲';
+  return `<div class="insight-row"><div class="insight-icon ${item.tone}">${symbol}</div><div class="insight-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small><small><span class="payment-id">${escapeHtml(item.payment)}</span> · ${escapeHtml(item.model)}</small></div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span>${showAction ? `<button class="panel-link" data-action="ai-action" data-label="${escapeHtml(item.action)}">↗</button>` : ''}</div>`;
+}
+
+function bars(values) {
+  const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${100 - value}`).join(' ');
+  const area = `0,100 ${points} 100,100`;
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Daily payment volume trend"><defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#6174dc" stop-opacity=".22"/><stop offset="100%" stop-color="#6174dc" stop-opacity="0"/></linearGradient></defs><polygon points="${area}" fill="url(#chartFill)"/><polyline points="${points}" fill="none" stroke="#586ed7" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${values.map((value, index) => `<circle cx="${(index / (values.length - 1)) * 100}" cy="${100 - value}" r="1.4" fill="#fff" stroke="#586ed7" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
+}
+
 async function renderOverview() {
-  const data = await get('/api/dashboard'); const ai = await get('/api/ai/insights');
-  pageContent.innerHTML = `${heading('Good morning, Aditya','Here’s what’s happening across your payment operations today.', '<button class="button" data-action="export">↓ &nbsp;Export report</button><button class="button primary" data-action="new-payment"><span class="plus">＋</span>New payment</button>')}
+  const [data, ai] = await Promise.all([get('/api/dashboard'), get('/api/ai/insights')]);
+  pageContent.innerHTML = `${heading('Good morning, Aditya', 'Here’s what’s happening across your payment operations today.', '<button class="button" data-action="export">↓ &nbsp;Export report</button><button class="button primary" data-action="new-payment"><span class="plus">＋</span>New payment</button>')}
     <section class="kpi-grid"><article class="card kpi-card"><div class="kpi-top">Payments processed <span class="kpi-symbol">⇄</span></div><div class="kpi-value">${data.totals.processed}</div><div class="kpi-foot"><span class="positive">↗ 12.8%</span> vs. previous period</div></article><article class="card kpi-card"><div class="kpi-top">Total payment value <span class="kpi-symbol">◈</span></div><div class="kpi-value">${data.totals.value}</div><div class="kpi-foot"><span class="positive">↗ 8.2%</span> vs. previous period</div></article><article class="card kpi-card"><div class="kpi-top">Successful settlement <span class="kpi-symbol">✓</span></div><div class="kpi-value">${data.totals.successRate}</div><div class="kpi-foot"><span class="positive">↗ 0.6%</span> settlement success rate</div></article><article class="card kpi-card"><div class="kpi-top">Median processing time <span class="kpi-symbol">◷</span></div><div class="kpi-value">${data.totals.medianTime}</div><div class="kpi-foot">Across all active corridors</div></article></section>
     <section class="dashboard-grid"><article class="card panel"><div class="panel-head"><div><div class="panel-title">Payment volume</div><div class="panel-subtitle">Daily processed value · last 30 days</div></div><div class="chart-legend"><span><i class="legend-dot" style="background:#586ed7"></i>Volume</span><span><i class="legend-dot" style="background:#d9ddf4"></i>Previous</span></div></div><div class="chart-wrap">${bars(data.volumes)}</div><div class="chart-labels"><span>Oct 28</span><span>Nov 03</span><span>Nov 09</span><span>Nov 15</span><span>Nov 21</span><span>Nov 27</span></div></article>
-      <article class="card panel"><div class="panel-head"><div><div class="panel-title">Corridor distribution</div><div class="panel-subtitle">Payment value by destination corridor</div></div><button class="panel-link" data-page-link="payments">Details →</button></div>${data.corridors.map(c => `<div class="corridor-row"><div><div class="corridor-name">${c.name}</div><div class="corridor-stat"><strong>${c.value}</strong> · ${c.count} payments</div></div><div class="corridor-share">${c.share}%</div><div class="progress"><span style="width:${c.share}%;background:${c.color}"></span></div></div>`).join('')}</article></section>
-    <section class="dashboard-grid"><article class="card panel"><div class="panel-head"><div><div class="panel-title">Needs your attention</div><div class="panel-subtitle">Items across operational queues</div></div><button class="panel-link" data-page-link="operations">View all queues →</button></div><div class="queue-grid">${data.queues.map(q => `<a class="queue-tile" href="#${q.href}" data-page-link="${q.href}"><span class="mini-arrow">↗</span><div class="queue-label">${q.label}</div><div class="queue-count tone-${q.tone}">${q.count}</div></a>`).join('')}</div></article><article class="card panel"><div class="panel-head"><div><div class="panel-title">AI operational signals</div><div class="panel-subtitle">Advisory insights · human review required</div></div><button class="panel-link" data-page-link="ai-insights">All insights →</button></div>${ai.slice(0,2).map(i => insightMarkup(i,false)).join('')}</article></section>
+      <article class="card panel"><div class="panel-head"><div><div class="panel-title">Corridor distribution</div><div class="panel-subtitle">Payment value by destination corridor</div></div><button class="panel-link" data-page-link="payments">Details →</button></div>${data.corridors.map(corridor => `<div class="corridor-row"><div><div class="corridor-name">${escapeHtml(corridor.name)}</div><div class="corridor-stat"><strong>${escapeHtml(corridor.value)}</strong> · ${corridor.count} payments</div></div><div class="corridor-share">${corridor.share}%</div><div class="progress"><span style="width:${corridor.share}%;background:${corridor.color}"></span></div></div>`).join('')}</article></section>
+    <section class="dashboard-grid"><article class="card panel"><div class="panel-head"><div><div class="panel-title">Needs your attention</div><div class="panel-subtitle">Items across operational queues</div></div><button class="panel-link" data-page-link="operations">View all queues →</button></div><div class="queue-grid">${data.queues.map(queue => `<a class="queue-tile" href="#${queue.href}" data-page-link="${queue.href}"><span class="mini-arrow">↗</span><div class="queue-label">${escapeHtml(queue.label)}</div><div class="queue-count tone-${queue.tone}">${queue.count}</div></a>`).join('')}</div></article><article class="card panel"><div class="panel-head"><div><div class="panel-title">AI operational signals</div><div class="panel-subtitle">Advisory insights · human review required</div></div><button class="panel-link" data-page-link="ai-insights">All insights →</button></div>${ai.slice(0, 2).map(item => insightMarkup(item, false)).join('')}</article></section>
     ${paymentTable(data.payments, true)}`;
 }
-async function renderPayments() { const rows = await get('/api/payments'); pageContent.innerHTML = `${heading('Payments','Search, monitor, and investigate payment instructions across every corridor.','<button class="button" data-action="export">↓ &nbsp;Export</button><button class="button primary" data-action="new-payment"><span class="plus">＋</span>New payment</button>')}<div class="payment-tools"><select class="select-control"><option>All corridors</option><option>ID → EU</option><option>ID → SG</option><option>EU → ID</option><option>SG → ID</option></select><select class="select-control"><option>Last 30 days</option><option>Today</option><option>Last 7 days</option></select></div>${paymentTable(rows)}</div>`; }
-async function renderAI() { const rows = await get('/api/ai/insights'); pageContent.innerHTML = `${heading('AI insights','Explainable decision support for payment risk, routing, delays, and reconciliation.','<button class="button" data-action="refresh-ai">↻ &nbsp;Refresh assessments</button>')}<div class="ai-disclaimer">✳ &nbsp;AI recommendations are advisory only. Deterministic policy and authorized human decisions remain in control of payment actions.</div><div class="ai-grid">${rows.map(item => `<article class="card ai-card"><div class="ai-card-top"><div class="insight-icon ${item.tone}">${item.tone==='amber'?'⌁':item.tone==='blue'?'◷':'⟲'}</div><div class="ai-type">${escapeHtml(item.type)}</div><span class="confidence">${Math.round(item.confidence*100)}% confidence</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.detail)}</p><div class="ai-meta"><span>Payment <b class="payment-id">${escapeHtml(item.payment)}</b></span><span>${escapeHtml(item.model)}</span></div><button class="button" data-action="ai-action" data-label="${escapeHtml(item.action)}">${escapeHtml(item.action)} &nbsp;↗</button></article>`).join('')}</div><div class="card panel insights-preview" style="margin-top:14px"><div class="panel-title">Assessment governance</div><div class="panel-subtitle">Each local mock assessment includes rationale, confidence, source references, and version metadata.</div><div class="ai-meta" style="margin-top:14px"><span>Provider: Local deterministic mock</span><span>Last updated: just now</span><span>Mode: Read-only advisory</span></div></div>`; }
-function renderPlaceholder(page) { const descriptions = { approvals:'Review maker-checker tasks and record approval evidence.', compliance:'Investigate screening alerts and capture analyst dispositions.', routing:'Compare eligible simulated routes, fees, FX impact, and estimated settlement time.', reconciliation:'Review statement entries, proposed matches, and outstanding exceptions.', operations:'Work operational queues, cases, assignments, and payment audit history.', copilot:'Ask read-only questions about the local payment simulation.', administration:'Manage demo roles, corridor settings, and simulator scenarios.' }; const title=pageNames[page]||'Operations'; const action=page==='copilot'?'<div class="card panel" style="max-width:680px"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Read-only assistant grounded in local simulated payment data.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" placeholder="Ask why a payment is delayed…"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Answers will include source references. No actions will be performed.</div></div>':`<div class="card page-panel"><div class="panel-title">${title} workbench</div><div class="panel-subtitle">${descriptions[page]||'Manage local simulation settings.'}</div><div class="empty-note">This workbench is part of the next development slice.<br><br><span class="simulation-tag">LOCAL SIMULATION</span></div></div>`; pageContent.innerHTML=`${heading(title,descriptions[page]||'Manage payment operations in the local simulation.')} ${action}`; }
-async function render() { const page=location.hash.slice(1)||'overview'; navLinks.forEach(link=>link.classList.toggle('active',link.dataset.page===page)); document.querySelector('#crumb-current').textContent=pageNames[page]||'Overview'; document.querySelector('#sidebar').classList.remove('open'); pageContent.innerHTML='<div class="loading">Loading workspace…</div>'; try { if(page==='overview') await renderOverview(); else if(page==='payments') await renderPayments(); else if(page==='ai-insights') await renderAI(); else renderPlaceholder(page); } catch(error) { pageContent.innerHTML=`<div class="card page-panel"><div class="panel-title">Workspace unavailable</div><p>${escapeHtml(error.message)}</p></div>`; } }
+
+function paymentFilterMarkup() {
+  return `<form class="payment-filter-bar" id="payment-filters"><label class="search-box">⌕ <input id="filter-query" name="q" placeholder="Search ID, company, route" aria-label="Search payments"></label>
+    <select class="select-control" id="filter-corridor" name="corridor"><option value="">All corridors</option>${corridors.map(corridor => `<option value="${escapeHtml(corridor)}">${escapeHtml(corridor)}</option>`).join('')}</select>
+    <select class="select-control" id="filter-status" name="status"><option value="">All statuses</option>${paymentStatuses.map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('')}</select>
+    <label class="date-filter">From <input type="date" name="from" aria-label="From date"></label><label class="date-filter">To <input type="date" name="to" aria-label="To date"></label>
+    <button class="filter-button" type="button" data-action="clear-payment-filters">Clear filters</button></form>`;
+}
+
+async function loadPaymentResults(page = 1) {
+  paymentPage = page;
+  const form = document.querySelector('#payment-filters');
+  const params = new URLSearchParams(new FormData(form));
+  params.set('page', String(page));
+  params.set('pageSize', '5');
+  const sequence = ++paymentRequestSequence;
+  const results = document.querySelector('#payment-results');
+  results.innerHTML = '<div class="card table-card table-state">Loading payments…</div>';
+  try {
+    const result = await get(`/api/payments?${params}`);
+    if (sequence !== paymentRequestSequence) return;
+    results.innerHTML = renderPaymentResults(result);
+  } catch (error) {
+    if (sequence !== paymentRequestSequence) return;
+    results.innerHTML = `<div class="card table-state error-state"><strong>Could not load payments</strong><span>${escapeHtml(error.message)}</span><button class="button" data-action="retry-payments">Try again</button></div>`;
+  }
+}
+
+function renderPaymentResults(result) {
+  const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
+  const last = Math.min(result.page * result.pageSize, result.total);
+  const pageButtons = `<button class="page-button" data-action="payment-page" data-page="${Math.max(1, result.page - 1)}" ${result.page <= 1 ? 'disabled' : ''}>‹</button><span>Page ${result.page} of ${Math.max(result.totalPages, 1)}</span><button class="page-button" data-action="payment-page" data-page="${Math.min(result.totalPages, result.page + 1)}" ${result.page >= result.totalPages ? 'disabled' : ''}>›</button>`;
+  return `<div class="card table-card"><div class="panel-head"><div><div class="panel-title">Payment activity</div><div class="panel-subtitle">Payment instructions matching your filters</div></div><button class="filter-button" data-action="reset-demo">↻ Reset demo</button></div>
+    <table class="data-table"><thead><tr><th>Payment ID</th><th>Parties</th><th>Corridor</th><th>Amount</th><th>Status</th><th>Risk</th><th>Updated</th><th></th></tr></thead><tbody>${paymentRows(result.items)}</tbody></table>
+    <div class="table-footer"><span>Showing ${first}–${last} of ${result.total} payments · Synthetic dataset</span><div class="pagination">${pageButtons}</div></div></div>`;
+}
+
+async function renderPayments() {
+  pageContent.innerHTML = `${heading('Payments', 'Search, monitor, and investigate payment instructions across every corridor.', '<button class="button" data-action="export">↓ &nbsp;Export</button><button class="button primary" data-action="new-payment"><span class="plus">＋</span>New payment</button>')}${paymentFilterMarkup()}<div id="payment-results"></div>`;
+  await loadPaymentResults(1);
+}
+
+function formatDateTime(value) {
+  return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)) + ' UTC';
+}
+
+function renderPaymentDetailView(payment) {
+  const amount = money(payment.amount, payment.source);
+  const timeline = payment.timeline.map(event => `<li class="timeline-item"><span class="timeline-marker"></span><div class="timeline-event"><div class="timeline-event-top"><strong>${escapeHtml(event.label)}</strong><time>${escapeHtml(formatDateTime(event.occurredAt))}</time></div><p>${escapeHtml(event.reason)}</p><div class="timeline-meta">${escapeHtml(event.actorId)} · ${escapeHtml(event.correlationId)}</div></div></li>`).join('');
+  const messages = payment.messages.map(message => `<div class="message-row"><div class="message-type">${escapeHtml(message.type)}</div><div class="message-details"><strong>${escapeHtml(message.messageId)}</strong><small>${escapeHtml(message.direction)} · ${escapeHtml(message.status)}${message.networkReference ? ` · ${escapeHtml(message.networkReference)}` : ''}</small></div><span class="message-badge">SIM</span></div>`).join('');
+  pageContent.innerHTML = `${heading(payment.id, `${payment.corridor} · Updated ${escapeHtml(payment.updated)}`, '<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>')}
+    <div class="detail-status-banner"><div><span class="status ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span><span class="detail-banner-copy">Payment instruction · <strong>${escapeHtml(payment.scenario)} scenario</strong></span></div><span class="simulation-tag"><i></i> SIMULATED PAYMENT</span></div>
+    <div class="detail-grid"><div class="detail-main">
+      <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment overview</div><div class="panel-subtitle">Instruction and party information</div></div><span class="detail-risk risk-${payment.risk.toLowerCase()}">● &nbsp;${escapeHtml(payment.risk)} risk</span></div>
+        <div class="amount-block"><span>Sender amount</span><strong>${escapeHtml(amount)}</strong><small>Beneficiary currency: ${escapeHtml(payment.target)} · simulated quote output not shown in this demo slice</small></div>
+        <div class="party-grid"><div class="party-card"><span class="detail-label">FROM · DEBTOR</span><strong>${escapeHtml(payment.debtor)}</strong><small>Account •••• ${payment.id.slice(-4)} · ${escapeHtml(payment.source)}</small></div><div class="party-card"><span class="detail-label">TO · CREDITOR</span><strong>${escapeHtml(payment.creditor)}</strong><small>Beneficiary account masked · ${escapeHtml(payment.target)}</small></div></div>
+        <div class="detail-fields"><div><span class="detail-label">PAYMENT ID</span><strong>${escapeHtml(payment.id)}</strong></div><div><span class="detail-label">CORRIDOR</span><strong>${escapeHtml(payment.corridor)}</strong></div><div><span class="detail-label">CREATED</span><strong>${escapeHtml(formatDateTime(payment.createdAt))}</strong></div><div><span class="detail-label">LAST UPDATED</span><strong>${escapeHtml(formatDateTime(payment.updatedAt))}</strong></div></div>
+      </section>
+      <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Payment timeline</div><div class="panel-subtitle">Recorded lifecycle events for this deterministic scenario</div></div><span class="timeline-count">${payment.timeline.length} events</span></div><ol class="timeline">${timeline}</ol></section>
+    </div><aside class="detail-side">
+      <section class="card detail-card"><div class="panel-title">Route decision</div><div class="panel-subtitle">Deterministic simulator route</div><div class="route-summary"><span class="route-icon">⌁</span><div><strong>${escapeHtml(payment.route)}</strong><small>${escapeHtml(payment.corridor)} · local route mock</small></div></div><div class="detail-note">Route information represents a configured demo fixture. No external network is contacted.</div></section>
+      <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Message references</div><div class="panel-subtitle">Representative ISO 20022 identifiers</div></div></div>${messages}<div class="detail-note">Message references are synthetic. XML generation and schema validation are planned separately.</div></section>
+      <section class="card detail-card"><div class="panel-title">Risk context</div><div class="panel-subtitle">Rule result from the local fixture</div><div class="risk-context"><span class="risk-dot risk-${payment.risk.toLowerCase()}"></span><div><strong>${escapeHtml(payment.risk)} risk</strong><small>${payment.risk === 'Elevated' ? 'Amount and policy fixture requires checker review.' : payment.risk === 'Review' ? 'Synthetic screening fixture requires analyst review.' : 'No elevated rule signal in this synthetic scenario.'}</small></div></div><button class="panel-link" data-page-link="ai-insights">View AI insights →</button></section>
+    </aside></div>`;
+}
+
+async function loadPaymentDetail(id) {
+  const payment = await get(`/api/payments/${encodeURIComponent(id)}`);
+  renderPaymentDetailView(payment);
+}
+
+async function renderAI() {
+  const rows = await get('/api/ai/insights');
+  pageContent.innerHTML = `${heading('AI insights', 'Explainable decision support for payment risk, routing, delays, and reconciliation.', '<button class="button" data-action="refresh-ai">↻ &nbsp;Refresh assessments</button>')}<div class="ai-disclaimer">✳ &nbsp;AI recommendations are advisory only. Deterministic policy and authorized human decisions remain in control of payment actions.</div><div class="ai-grid">${rows.map(item => `<article class="card ai-card"><div class="ai-card-top"><div class="insight-icon ${item.tone}">${item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲'}</div><div class="ai-type">${escapeHtml(item.type)}</div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.detail)}</p><div class="ai-meta"><span>Payment <b class="payment-id">${escapeHtml(item.payment)}</b></span><span>${escapeHtml(item.model)}</span></div><button class="button" data-action="ai-action" data-label="${escapeHtml(item.action)}">${escapeHtml(item.action)} &nbsp;↗</button></article>`).join('')}</div><div class="card panel insights-preview" style="margin-top:14px"><div class="panel-title">Assessment governance</div><div class="panel-subtitle">Each local mock assessment includes rationale, confidence, source references, and version metadata.</div><div class="ai-meta" style="margin-top:14px"><span>Provider: Local deterministic mock</span><span>Last updated: just now</span><span>Mode: Read-only advisory</span></div></div>`;
+}
+
+function renderPlaceholder(page) {
+  const descriptions = { approvals: 'Review maker-checker tasks and record approval evidence.', compliance: 'Investigate screening alerts and capture analyst dispositions.', routing: 'Compare eligible simulated routes, fees, FX impact, and estimated settlement time.', reconciliation: 'Review statement entries, proposed matches, and outstanding exceptions.', operations: 'Work operational queues, cases, assignments, and payment audit history.', copilot: 'Ask read-only questions about the local payment simulation.', administration: 'Manage demo roles, corridor settings, and simulator scenarios.' };
+  const title = pageNames[page] || 'Operations';
+  const content = page === 'copilot' ? '<div class="card panel" style="max-width:680px"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Read-only assistant grounded in local simulated payment data.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" placeholder="Ask why a payment is delayed…"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Answers will include source references. No actions will be performed.</div></div>' : `<div class="card page-panel"><div class="panel-title">${escapeHtml(title)} workbench</div><div class="panel-subtitle">${escapeHtml(descriptions[page] || 'Manage local simulation settings.')}</div><div class="empty-note">This workbench is part of the next development slice.<br><br><span class="simulation-tag">LOCAL SIMULATION</span></div></div>`;
+  pageContent.innerHTML = `${heading(title, descriptions[page] || 'Manage payment operations in the local simulation.')} ${content}`;
+}
+
+async function render() {
+  const route = location.hash.slice(1) || 'overview';
+  const [page, ...routeParts] = route.split('/');
+  const paymentId = page === 'payments' ? routeParts.join('/') : '';
+  navLinks.forEach(link => link.classList.toggle('active', link.dataset.page === (paymentId ? 'payments' : page)));
+  document.querySelector('#crumb-current').textContent = paymentId ? 'Payment details' : (pageNames[page] || 'Overview');
+  document.querySelector('#sidebar').classList.remove('open');
+  pageContent.innerHTML = '<div class="loading">Loading workspace…</div>';
+  try {
+    if (paymentId) await loadPaymentDetail(paymentId);
+    else if (page === 'overview') await renderOverview();
+    else if (page === 'payments') await renderPayments();
+    else if (page === 'ai-insights') await renderAI();
+    else renderPlaceholder(page);
+  } catch (error) {
+    pageContent.innerHTML = `<div class="card page-panel error-state"><div class="panel-title">Workspace unavailable</div><p>${escapeHtml(error.message)}</p><button class="button" data-action="retry-page">Try again</button></div>`;
+  }
+}
 
 document.addEventListener('click', async event => {
-  const pageLink=event.target.closest('[data-page-link]'); if(pageLink){event.preventDefault();location.hash=pageLink.dataset.pageLink;return;}
-  const button=event.target.closest('[data-action]'); if(!button)return;
-  const action=button.dataset.action;
-  if(action==='reset-demo'){await fetch('/api/demo/reset',{method:'POST'});toast('Demo data reset to the seeded state.');await render();}
-  else if(action==='new-payment')toast('Payment initiation is coming in the next workflow slice.');
-  else if(action==='export')toast('Report export is available after dashboard filters are added.');
-  else if(action==='refresh-ai'){toast('Local AI assessments refreshed.');await render();}
-  else if(action==='ai-action')toast(`${button.dataset.label} · advisory only`);
-  else if(action==='copilot-query'){const question=document.querySelector('#copilot-question').value.trim();document.querySelector('#copilot-answer').textContent=question?`Based on local simulated records: payment CF-2026-00839 is pending at the intermediary hand-off. This is a simulation fact. Source: payment timeline · AI inference: the configured cut-off may contribute to a 2–4 hour delay.`:'Enter a question to investigate.';}
-  else if(action==='open-payment')toast(`Payment ${button.dataset.id} · detail timeline is in the next slice.`);
+  const pageLink = event.target.closest('[data-page-link]');
+  if (pageLink) { event.preventDefault(); location.hash = pageLink.dataset.pageLink; return; }
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const action = button.dataset.action;
+  if (action === 'reset-demo') {
+    await fetch('/api/demo/reset', { method: 'POST' }); toast('Demo data reset to the seeded state.'); await render();
+  } else if (action === 'new-payment') toast('Payment initiation is coming in the next workflow slice.')
+  else if (action === 'export') toast('Report export is available after dashboard filters are added.')
+  else if (action === 'refresh-ai') { toast('Local AI assessments refreshed.'); await render(); }
+  else if (action === 'ai-action') toast(`${button.dataset.label} · advisory only`)
+  else if (action === 'payment-detail') location.hash = `payments/${encodeURIComponent(button.dataset.id)}`
+  else if (action === 'payment-page') await loadPaymentResults(Number(button.dataset.page))
+  else if (action === 'clear-payment-filters') { document.querySelector('#payment-filters').reset(); await loadPaymentResults(1); }
+  else if (action === 'retry-payments') await loadPaymentResults(paymentPage)
+  else if (action === 'retry-page') await render()
+  else if (action === 'copilot-query') {
+    const question = document.querySelector('#copilot-question').value.trim();
+    document.querySelector('#copilot-answer').textContent = question ? 'Based on local simulated records: payment CF-2026-00839 is pending at the intermediary hand-off. This is a simulation fact. Source: payment timeline · AI inference: the configured cut-off may contribute to a 2–4 hour delay.' : 'Enter a question to investigate.';
+  }
 });
-document.addEventListener('input', async event=>{ if(event.target.id!=='payment-search')return; const params=new URLSearchParams({q:event.target.value});const status=document.querySelector('#status-filter')?.value;if(status)params.set('status',status);const rows=await get(`/api/payments?${params}`);document.querySelector('#payment-rows').innerHTML=paymentRows(rows); });
-document.addEventListener('change', async event=>{ if(event.target.id!=='status-filter')return;const params=new URLSearchParams();if(event.target.value)params.set('status',event.target.value);const q=document.querySelector('#payment-search')?.value;if(q)params.set('q',q);const rows=await get(`/api/payments?${params}`);document.querySelector('#payment-rows').innerHTML=paymentRows(rows); });
-document.querySelector('#menu-toggle').addEventListener('click',()=>document.querySelector('#sidebar').classList.toggle('open'));
-window.addEventListener('hashchange',render); if(!location.hash)location.hash='overview'; else render();
+
+document.addEventListener('input', event => {
+  if (!event.target.closest('#payment-filters')) return;
+  clearTimeout(window.paymentFilterTimer);
+  window.paymentFilterTimer = setTimeout(() => loadPaymentResults(1), 250);
+});
+document.addEventListener('change', event => {
+  if (event.target.closest('#payment-filters')) loadPaymentResults(1);
+});
+document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
+window.addEventListener('hashchange', render);
+if (!location.hash) location.hash = 'overview';
+else render();

@@ -136,7 +136,7 @@ flowchart LR
 | Building block | Responsibility |
 |---|---|
 | API layer | REST endpoints, input validation, stable errors, DTO mapping, local role context. |
-| Payment domain | Canonical payment model, corridor validation, idempotency, lifecycle state machine, timeline. |
+| Payment domain | Canonical payment model, corridor validation, idempotency, lifecycle state machine, searchable/filterable paginated workbench, and payment audit timeline. |
 | Approval and compliance | Maker-checker policy simulation, screening outcomes, analyst disposition workflow. |
 | FX and routing | Indicative quote and fee calculation; deterministic route eligibility and ranking. |
 | Message and network simulation | Canonical-to-XML representation, scenario-driven acceptance/pending/reject/timeout/return/settlement. |
