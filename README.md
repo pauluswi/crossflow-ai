@@ -36,7 +36,7 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
 - Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
-The outbox is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Delivery workers, retries, and a dead-letter queue remain roadmap work.
+The outbox relay is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Operations users can inspect `GET /api/operations/outbox` and manually simulate an attempt with `POST /api/operations/outbox/{eventId}/attempt` using `{"outcome":"delivered"}`, `{"outcome":"transient_failure"}`, or `{"outcome":"permanent_failure"}`. Transient failures remain pending for retry and move to `dead-letter` after three attempts; permanent failures move there immediately. This does not run a background worker or implement production broker delivery.
 
 ## Project structure
 

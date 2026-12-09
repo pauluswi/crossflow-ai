@@ -68,5 +68,6 @@ export const API_ERROR_CODES = Object.freeze({
   ROUTE_SELECTION_REQUIRED: 'route_selection_required',
   NETWORK_ALREADY_DISPATCHED: 'network_already_dispatched',
   NETWORK_NOT_DISPATCHED: 'network_not_dispatched',
+  OUTBOX_EVENT_NOT_PENDING: 'outbox_event_not_pending',
   INTERNAL_ERROR: 'internal_error',
 });

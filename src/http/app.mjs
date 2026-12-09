@@ -145,7 +145,31 @@ async function routeApi(request, response, url) {
       events,
       total: events.length,
       pending: events.filter(event => event.status === 'pending').length,
+      delivered: events.filter(event => event.status === 'delivered').length,
+      deadLetter: events.filter(event => event.status === 'dead-letter').length,
     });
+  }
+  const outboxAttemptMatch = url.pathname.match(/^\/api\/operations\/outbox\/([^/]+)\/attempt$/);
+  if (outboxAttemptMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations']);
+    const key = requireIdempotencyKey(request);
+    let eventId;
+    try { eventId = decodeURIComponent(outboxAttemptMatch[1]); }
+    catch { throw ApiError.badRequest('The outbox event identifier is not valid URL encoding.', { field: 'eventId' }); }
+    const body = await readJsonBody(request);
+    const allowedOutcomes = ['delivered', 'transient_failure', 'permanent_failure'];
+    if (!allowedOutcomes.includes(body.outcome)) {
+      throw ApiError.badRequest('Choose a supported simulated delivery outcome.', { field: 'outcome', allowedValues: allowedOutcomes });
+    }
+    const fingerprint = stableStringify({ actorId: actor.id, eventId, outcome: body.outcome });
+    const result = memoryStore.executeIdempotently(`outbox.attempt:${key}`, fingerprint, () => {
+      const existing = memoryStore.listOutbox().find(event => event.eventId === eventId);
+      if (!existing) throw ApiError.notFound(`Outbox event ${eventId} was not found.`);
+      if (existing.status !== 'pending') throw ApiError.conflict(API_ERROR_CODES.OUTBOX_EVENT_NOT_PENDING, 'This outbox event is no longer pending.', { status: existing.status });
+      return memoryStore.attemptOutbox(eventId, body.outcome);
+    });
+    return sendJson(response, 200, result);
   }
   if (url.pathname === '/api/approvals/queue' && request.method === 'GET') {
     requireRole(demoActor(request), ['checker', 'operations']);
@@ -281,6 +305,7 @@ async function routeApi(request, response, url) {
   if (url.pathname.startsWith('/api/')) {
     const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
+      || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();

@@ -51,11 +51,25 @@ export const memoryStore = {
     if (!state) state = freshState();
     return structuredClone(state.outbox);
   },
-  updateOutbox(eventId, update) {
+  attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();
     const index = state.outbox.findIndex(item => item.eventId === eventId);
     if (index < 0) return null;
-    state.outbox[index] = { ...state.outbox[index], ...update };
+    const current = state.outbox[index];
+    if (current.status !== 'pending') return structuredClone(current);
+    const attempts = current.attempts + 1;
+    const attemptedAt = new Date().toISOString();
+    const delivered = outcome === 'delivered';
+    const deadLettered = outcome === 'permanent_failure' || (!delivered && attempts >= 3);
+    const error = delivered ? null : (outcome === 'permanent_failure' ? 'Simulated permanent delivery failure.' : 'Simulated transient delivery failure.');
+    state.outbox[index] = {
+      ...current,
+      attempts,
+      status: delivered ? 'delivered' : deadLettered ? 'dead-letter' : 'pending',
+      deliveredAt: delivered ? attemptedAt : null,
+      lastError: error,
+      attemptHistory: [...(current.attemptHistory || []), { attemptedAt, outcome, error }],
+    };
     return structuredClone(state.outbox[index]);
   },
   executeIdempotently(key, fingerprint, operation) {
