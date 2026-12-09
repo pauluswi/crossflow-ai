@@ -62,6 +62,8 @@ The reconciliation advisor exposes `GET /api/reconciliation/suggestions`. It ran
 
 The operations copilot accepts `POST /api/copilot/query` with a question and selected demo actor. It retrieves only payment records visible to that role and approved local runbook snippets; responses separate retrieved facts from inference and cite payment IDs, timeline events, simulator references, and runbook IDs. It has no payment write tools, does not call an external model, and records its output and citations through the AI Gateway audit log.
 
+Run the dependency-free synthetic AI evaluation suite with `npm run evaluate:ai`. It reports JSON cases for anomaly signals, route eligibility/objective ranking, reconciliation suggestion ordering, copilot source grounding and role filtering, and AI audit metadata. The runner exits nonzero if a case fails. It evaluates deterministic local components only; it does not call an external model or measure production model quality.
+
 ## Project structure
 
 ```text
