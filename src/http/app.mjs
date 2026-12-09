@@ -11,6 +11,7 @@ import { ReconciliationService } from '../operations/reconciliation-service.mjs'
 import { SyntheticAnomalyScorer } from '../ai/synthetic-anomaly-scorer.mjs';
 import { AiGateway } from '../ai/ai-gateway.mjs';
 import { RouteAdvisor } from '../ai/route-advisor.mjs';
+import { ReconciliationAdvisor } from '../ai/reconciliation-advisor.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 import { ApiError, toErrorBody } from './api-error.mjs';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
@@ -32,7 +33,8 @@ const routingService = new RoutingService();
 const reconciliationService = new ReconciliationService();
 const riskScorer = new SyntheticAnomalyScorer();
 const routeAdvisor = new RouteAdvisor();
-const aiGateway = new AiGateway({ riskAssessmentProvider: riskScorer, insightsProvider: aiProvider, routeRecommendationProvider: routeAdvisor });
+const reconciliationAdvisor = new ReconciliationAdvisor();
+const aiGateway = new AiGateway({ riskAssessmentProvider: riskScorer, insightsProvider: aiProvider, routeRecommendationProvider: routeAdvisor, reconciliationProvider: reconciliationAdvisor });
 const DEMO_ACTORS = Object.freeze({
   'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
   'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
@@ -165,6 +167,12 @@ async function routeApi(request, response, url) {
   if (url.pathname === '/api/reconciliation/statements' && request.method === 'GET') {
     requireRole(demoActor(request), ['operations', 'compliance']);
     return sendJson(response, 200, reconciliationService.list());
+  }
+  if (url.pathname === '/api/reconciliation/suggestions' && request.method === 'GET') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
+    const statements = reconciliationService.list();
+    return sendJson(response, 200, aiGateway.suggestReconciliation({ statements, actorId: actor.id, requestId: randomUUID() }));
   }
   if (url.pathname === '/api/reconciliation/statements' && request.method === 'POST') {
     const actor = demoActor(request);
@@ -418,7 +426,7 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/ai/audit', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/reconciliation/suggestions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/ai/audit', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)

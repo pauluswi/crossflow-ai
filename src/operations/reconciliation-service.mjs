@@ -29,7 +29,7 @@ function entryCandidates(entry, journals, excludedJournalIds = new Set()) {
     const leg = statementLeg(journal);
     if (!leg || excludedJournalIds.has(journal.id) || leg.currency !== entry.currency || normalizedAmount(leg.amount, leg.currency) !== normalizedAmount(entry.amount, entry.currency)) return [];
     const referenceMatch = entry.reference === journal.paymentId;
-    return [{ journalId: journal.id, paymentId: journal.paymentId, amount: leg.amount, currency: leg.currency, score: referenceMatch ? 100 : 70, reason: referenceMatch ? 'Exact payment reference, currency, and amount match.' : 'Currency and amount match; reference differs or is unavailable.' }];
+    return [{ journalId: journal.id, paymentId: journal.paymentId, amount: leg.amount, currency: leg.currency, journalDate: journal.postedAt?.slice(0, 10) || null, exactReference: referenceMatch, score: referenceMatch ? 100 : 70, reason: referenceMatch ? 'Exact payment reference, currency, and amount match.' : 'Currency and amount match; reference differs or is unavailable.' }];
   }).sort((a, b) => b.score - a.score || a.paymentId.localeCompare(b.paymentId));
 }
 

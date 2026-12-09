@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { memoryStore } from '../store/memory-store.mjs';
 
 export class AiGateway {
-  constructor({ riskAssessmentProvider, insightsProvider, routeRecommendationProvider, store = memoryStore }) {
+  constructor({ riskAssessmentProvider, insightsProvider, routeRecommendationProvider, reconciliationProvider, store = memoryStore }) {
     this.providers = new Map([
       ['synthetic-anomaly-detection', riskAssessmentProvider],
       ['advisory-insights', insightsProvider],
       ['route-recommendation', routeRecommendationProvider],
+      ['reconciliation-suggestions', reconciliationProvider],
     ]);
     this.store = store;
   }
@@ -91,6 +92,33 @@ export class AiGateway {
       createdAt: new Date().toISOString(),
     });
     return { ...advice, requestId };
+  }
+
+  suggestReconciliation({ statements, actorId, requestId = randomUUID() }) {
+    const provider = this.providers.get('reconciliation-suggestions');
+    if (!provider) throw new Error('No provider is registered for reconciliation-suggestions.');
+    const result = provider.suggest(statements);
+    const createdAt = new Date().toISOString();
+    for (const suggestion of result.suggestions) {
+      const best = suggestion.candidates[0];
+      this.store.appendAiAuditRecord({
+        auditId: `AI-AUD-${randomUUID()}`,
+        requestId,
+        actorId,
+        useCase: 'reconciliation-suggestions',
+        provider: 'local-deterministic-advisor',
+        model: 'statement-match-evidence-ranker',
+        modelVersion: suggestion.modelVersion,
+        templateVersion: 'reconciliation-features-v1',
+        paymentId: best?.paymentId || null,
+        inputReferences: [suggestion.statementId, suggestion.entryId, ...suggestion.candidates.map(candidate => candidate.journalId)],
+        output: { recommendedJournalId: suggestion.recommendedJournalId, candidates: suggestion.candidates },
+        confidence: best?.confidence ?? 0,
+        status: 'completed',
+        createdAt,
+      });
+    }
+    return { ...result, requestId };
   }
 
   auditLog() { return this.store.listAiAuditLog(); }
