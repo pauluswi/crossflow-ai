@@ -365,7 +365,7 @@ async function renderReconciliation() {
 function renderPlaceholder(page) {
   const descriptions = { approvals: 'Review maker-checker tasks and record approval evidence.', compliance: 'Investigate screening alerts and capture analyst dispositions.', routing: 'Compare eligible simulated routes, fees, FX impact, and estimated settlement time.', reconciliation: 'Review statement entries, proposed matches, and outstanding exceptions.', operations: 'Work operational queues, cases, assignments, and payment audit history.', copilot: 'Ask read-only questions about the local payment simulation.', administration: 'Manage demo roles, corridor settings, and simulator scenarios.' };
   const title = pageNames[page] || 'Operations';
-  const content = page === 'copilot' ? '<div class="card panel" style="max-width:680px"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Read-only assistant grounded in local simulated payment data.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" placeholder="Ask why a payment is delayed…"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Answers will include source references. No actions will be performed.</div></div>' : `<div class="card page-panel"><div class="panel-title">${escapeHtml(title)} workbench</div><div class="panel-subtitle">${escapeHtml(descriptions[page] || 'Manage local simulation settings.')}</div><div class="empty-note">This workbench is part of the next development slice.<br><br><span class="simulation-tag">LOCAL SIMULATION</span></div></div>`;
+  const content = page === 'copilot' ? '<div class="card panel copilot-panel"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Read-only retrieval over payment timelines and approved local runbooks. Results are filtered by your selected demo role.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" maxlength="1000" placeholder="Ask why a payment is delayed…"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Ask about an authorized payment or an operations procedure. The response will separate facts from inference and cite its sources.</div></div>' : `<div class="card page-panel"><div class="panel-title">${escapeHtml(title)} workbench</div><div class="panel-subtitle">${escapeHtml(descriptions[page] || 'Manage local simulation settings.')}</div><div class="empty-note">This workbench is part of the next development slice.<br><br><span class="simulation-tag">LOCAL SIMULATION</span></div></div>`;
   pageContent.innerHTML = `${heading(title, descriptions[page] || 'Manage payment operations in the local simulation.')} ${content}`;
 }
 
@@ -524,7 +524,19 @@ document.addEventListener('click', async event => {
   else if (action === 'retry-page') await render()
   else if (action === 'copilot-query') {
     const question = document.querySelector('#copilot-question').value.trim();
-    document.querySelector('#copilot-answer').textContent = question ? 'Based on local simulated records: payment CF-2026-00839 is pending at the intermediary hand-off. This is a simulation fact. Source: payment timeline · AI inference: the configured cut-off may contribute to a 2–4 hour delay.' : 'Enter a question to investigate.';
+    if (question.length < 3) { toast('Enter a question with at least 3 characters.'); return; }
+    const answerBox = document.querySelector('#copilot-answer');
+    answerBox.innerHTML = '<span class="loading">Searching authorized local records…</span>';
+    try {
+      const result = await post('/api/copilot/query', { query: question }, `copilot:${crypto.randomUUID()}`);
+      const facts = result.facts.map(fact => `<li>${escapeHtml(fact)}</li>`).join('') || '<li>No payment facts were retrieved.</li>';
+      const inferences = result.inferences.map(item => `<li>${escapeHtml(item)}</li>`).join('') || '<li>No additional inference.</li>';
+      const runbooks = result.runbooks.map(item => `<li><strong>${escapeHtml(item.title)}</strong> · ${escapeHtml(item.guidance)}</li>`).join('') || '<li>No relevant runbook section.</li>';
+      const citations = result.citations.map(item => item.type === 'payment'
+        ? `<button class="copilot-citation" data-action="payment-detail" data-id="${escapeHtml(item.id)}">${escapeHtml(item.label)}</button>`
+        : `<span class="copilot-citation">${escapeHtml(item.type)} · ${escapeHtml(item.id)} · ${escapeHtml(item.label)}</span>`).join('') || '<span>No sources retrieved.</span>';
+      answerBox.innerHTML = `<div class="copilot-result"><div class="ai-meta"><span>${escapeHtml(result.provider)}</span><span>${escapeHtml(result.modelVersion)}</span><span>${Math.round(result.confidence * 100)}% retrieval confidence</span><span>READ ONLY</span></div><p class="copilot-answer-text">${escapeHtml(result.answer)}</p><div class="copilot-section"><strong>Retrieved facts</strong><ul>${facts}</ul></div><div class="copilot-section"><strong>Inference</strong><ul>${inferences}</ul></div><div class="copilot-section"><strong>Runbook guidance</strong><ul>${runbooks}</ul></div><div class="copilot-section"><strong>Citations</strong><div class="copilot-citations">${citations}</div></div></div>`;
+    } catch (error) { answerBox.textContent = error.message; }
   }
 });
 

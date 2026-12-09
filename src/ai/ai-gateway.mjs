@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { memoryStore } from '../store/memory-store.mjs';
 
 export class AiGateway {
-  constructor({ riskAssessmentProvider, insightsProvider, routeRecommendationProvider, reconciliationProvider, store = memoryStore }) {
+  constructor({ riskAssessmentProvider, insightsProvider, routeRecommendationProvider, reconciliationProvider, copilotProvider, store = memoryStore }) {
     this.providers = new Map([
       ['synthetic-anomaly-detection', riskAssessmentProvider],
       ['advisory-insights', insightsProvider],
       ['route-recommendation', routeRecommendationProvider],
       ['reconciliation-suggestions', reconciliationProvider],
+      ['read-only-operations-copilot', copilotProvider],
     ]);
     this.store = store;
   }
@@ -118,6 +119,28 @@ export class AiGateway {
         createdAt,
       });
     }
+    return { ...result, requestId };
+  }
+
+  askCopilot({ query, actor, requestId = randomUUID() }) {
+    const provider = this.providers.get('read-only-operations-copilot');
+    if (!provider) throw new Error('No provider is registered for read-only-operations-copilot.');
+    const result = provider.answer({ query, actor });
+    this.store.appendAiAuditRecord({
+      auditId: `AI-AUD-${randomUUID()}`,
+      requestId,
+      actorId: actor.id,
+      useCase: 'read-only-operations-copilot',
+      provider: result.provider,
+      model: 'local-retrieval-template',
+      modelVersion: result.modelVersion,
+      templateVersion: result.templateVersion,
+      inputReferences: result.citations.map(citation => citation.id),
+      output: { answer: result.answer, facts: result.facts, inferences: result.inferences },
+      confidence: result.confidence,
+      status: 'completed',
+      createdAt: new Date().toISOString(),
+    });
     return { ...result, requestId };
   }
 
