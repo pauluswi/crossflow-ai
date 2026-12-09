@@ -1,4 +1,5 @@
 import { memoryStore } from '../store/memory-store.mjs';
+import { ApiError } from '../http/api-error.mjs';
 
 const precision = Object.freeze({ IDR: 0, EUR: 2, SGD: 2 });
 
@@ -43,6 +44,24 @@ export class LedgerService {
         { account: 'target-settlement-clearing', side: 'debit', amount: payment.quote.targetAmount, currency: payment.target },
         { account: 'beneficiary-payable', side: 'credit', amount: payment.quote.targetAmount, currency: payment.target },
       ],
+    };
+    assertJournalBalanced(journal);
+    return this.store.createJournal(journal);
+  }
+
+  postReturnReversal(payment, { reason, actorId, returnedAt }) {
+    const original = this.store.listJournals().find(journal => journal.paymentId === payment.id && journal.type === 'settlement');
+    if (!original) throw ApiError.conflict('settlement_journal_missing', 'A return requires an existing posted settlement journal.');
+    const journal = {
+      id: `REV-${payment.id}`,
+      paymentId: payment.id,
+      type: 'return-reversal',
+      status: 'posted',
+      reversesJournalId: original.id,
+      postedAt: returnedAt.toISOString(),
+      reason,
+      actorId,
+      entries: original.entries.map(entry => ({ ...entry, side: entry.side === 'debit' ? 'credit' : 'debit' })),
     };
     assertJournalBalanced(journal);
     return this.store.createJournal(journal);

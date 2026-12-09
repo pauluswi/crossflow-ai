@@ -231,9 +231,10 @@ function formatDateTime(value) {
 
 function renderPaymentDetailView(payment) {
   const amount = money(payment.amount, payment.source);
+  const canReturn = payment.status === 'Settled' && Boolean(payment.settlementJournalId) && selectedActor().role === 'Payment operations';
   const detailActions = payment.status === 'Draft' && selectedActorId() === payment.createdBy
     ? `<button class="button" data-action="refresh-payment-quote" data-id="${escapeHtml(payment.id)}">↻ &nbsp;Refresh quote</button><button class="button primary" data-action="submit-existing-payment" data-id="${escapeHtml(payment.id)}">Submit draft →</button>`
-    : '<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>';
+    : `${canReturn ? `<button class="button" data-action="open-return-dialog">Process return</button>` : ''}<button class="button" data-page-link="payments">← &nbsp;Back to payments</button>`;
   const timeline = payment.timeline.map(event => `<li class="timeline-item"><span class="timeline-marker"></span><div class="timeline-event"><div class="timeline-event-top"><strong>${escapeHtml(event.label)}</strong><time>${escapeHtml(formatDateTime(event.occurredAt))}</time></div><p>${escapeHtml(event.reason)}</p><div class="timeline-meta">${escapeHtml(event.actorId)} · ${escapeHtml(event.correlationId)}</div></div></li>`).join('');
   const messages = payment.messages.map(message => `<div class="message-row"><div class="message-type">${escapeHtml(message.type)}</div><div class="message-details"><strong>${escapeHtml(message.messageId)}</strong><small>${escapeHtml(message.direction)} · ${escapeHtml(message.status)}${message.networkReference ? ` · ${escapeHtml(message.networkReference)}` : ''}</small></div><span class="message-badge">SIM</span></div>`).join('');
   pageContent.innerHTML = `${heading(payment.id, `${payment.corridor} · Updated ${escapeHtml(payment.updated)}`, detailActions)}
@@ -251,7 +252,7 @@ function renderPaymentDetailView(payment) {
       ${payment.networkInstruction ? `<section class="card detail-card"><div class="panel-title">Network simulator</div><div class="panel-subtitle">${escapeHtml(payment.networkInstruction.label)}</div><div class="route-summary"><span class="route-icon">↗</span><div><strong>${escapeHtml(payment.networkInstruction.networkReference)}</strong><small>${escapeHtml(payment.networkInstruction.scenarioKey)} · ${escapeHtml(payment.networkInstruction.networkStatus)}</small></div></div><div class="detail-note">${escapeHtml(payment.networkInstruction.reason)}${payment.caseId ? ` · Investigation case ${escapeHtml(payment.caseId)}` : ''}</div>${payment.networkInstruction.networkStatus === 'unknown' ? `<button class="button" data-action="query-network-status" data-id="${escapeHtml(payment.id)}">Query simulator status</button>` : ''}<details class="xml-preview"><summary>View representative pacs.008 XML</summary><pre>${escapeHtml(payment.networkInstruction.message.xml)}</pre></details></section>` : ''}
       <section class="card detail-card"><div class="detail-section-heading"><div><div class="panel-title">Message references</div><div class="panel-subtitle">Representative ISO 20022 identifiers</div></div></div>${messages}<div class="detail-note">Message references are synthetic. XML generation and schema validation are planned separately.</div></section>
       <section class="card detail-card"><div class="panel-title">Risk context</div><div class="panel-subtitle">Rule result from the local fixture</div><div class="risk-context"><span class="risk-dot risk-${payment.risk.toLowerCase()}"></span><div><strong>${escapeHtml(payment.risk)} risk</strong><small>${payment.risk === 'Elevated' ? 'Amount and policy fixture requires checker review.' : payment.risk === 'Review' ? 'Synthetic screening fixture requires analyst review.' : 'No elevated rule signal in this synthetic scenario.'}</small></div></div><button class="panel-link" data-page-link="ai-insights">View AI insights →</button></section>
-    </aside></div>`;
+    </aside></div>${canReturn ? `<dialog class="decision-dialog" id="return-dialog"><div class="dialog-heading"><div class="dialog-icon">↩</div><div><strong>Process payment return</strong><small>${escapeHtml(payment.id)} · ${escapeHtml(payment.settlementJournalId)}</small></div><button class="dialog-close" data-action="close-return-dialog" aria-label="Close dialog">×</button></div><label class="form-field" for="return-reason"><span>Return reason <em>*</em></span><textarea id="return-reason" minlength="5" maxlength="500" required placeholder="Record the return reason."></textarea><small>5–500 characters · reversal journal is appended; original journal remains unchanged</small></label><div class="form-error" id="return-error" role="alert" hidden></div><div class="dialog-actions"><button class="button" data-action="close-return-dialog">Cancel</button><button class="button primary" data-action="confirm-return" data-id="${escapeHtml(payment.id)}">Process return</button></div></dialog>` : ''}`;
 }
 
 async function loadPaymentDetail(id) {
@@ -418,6 +419,27 @@ document.addEventListener('click', async event => {
       toast('Statement match confirmed and recorded.');
       await render();
     } catch (error) { toast(error.message); }
+  } else if (action === 'open-return-dialog') {
+    const dialog = document.querySelector('#return-dialog');
+    document.querySelector('#return-reason').value = '';
+    document.querySelector('#return-error').hidden = true;
+    dialog.showModal();
+  } else if (action === 'close-return-dialog') {
+    document.querySelector('#return-dialog').close();
+  } else if (action === 'confirm-return') {
+    const reason = document.querySelector('#return-reason').value.trim();
+    const error = document.querySelector('#return-error');
+    if (reason.length < 5) { error.textContent = 'Enter a return reason with at least 5 characters.'; error.hidden = false; return; }
+    button.disabled = true;
+    try {
+      await post(`/api/payments/${encodeURIComponent(button.dataset.id)}/return`, { reason }, `return:${crypto.randomUUID()}`);
+      document.querySelector('#return-dialog').close();
+      toast('Return processed; reversal journal appended.');
+      await render();
+    } catch (returnError) {
+      error.textContent = returnError.message;
+      error.hidden = false;
+    } finally { button.disabled = false; }
   }
   else if (action === 'payment-page') await loadPaymentResults(Number(button.dataset.page))
   else if (action === 'request-quote') await requestQuote()

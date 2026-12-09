@@ -100,9 +100,9 @@ function meetsApprovalThreshold(payment) {
   return amountMinor >= thresholdsMinor[payment.source];
 }
 
-function requireDecisionReason(reason) {
+function requireDecisionReason(reason, label = 'Decision') {
   if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
-    throw ApiError.badRequest('A decision reason of 5–500 characters is required.', { field: 'reason', minLength: 5, maxLength: 500 });
+    throw ApiError.badRequest(`A ${label.toLowerCase()} reason of 5–500 characters is required.`, { field: 'reason', minLength: 5, maxLength: 500 });
   }
   return reason.trim();
 }
@@ -151,7 +151,8 @@ export class PaymentService {
   getById(id) {
     const payment = this.store.listPayments().find(candidate => candidate.id === id);
     if (!payment) throw ApiError.notFound(`Payment ${id} was not found.`);
-    return { ...payment, timeline: timelineFor(payment), messages: messageReferences(payment) };
+    const settlementJournal = this.store.listJournals().find(journal => journal.paymentId === id && journal.type === 'settlement');
+    return { ...payment, settlementJournalId: settlementJournal?.id || null, timeline: timelineFor(payment), messages: messageReferences(payment) };
   }
 
   static isKnownStatus(status) {
@@ -396,6 +397,43 @@ export class PaymentService {
       queriedAt: new Date().toISOString(),
       automaticResubmission: false,
     };
+  }
+
+  processReturn(paymentId, { reason }, actorId) {
+    const payment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!payment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (payment.status !== 'Settled') {
+      throw ApiError.conflict(API_ERROR_CODES.PAYMENT_NOT_SETTLED, 'Only a settled payment can be returned and reversed.', { currentStatus: payment.status });
+    }
+    const cleanReason = requireDecisionReason(reason, 'Return');
+    const returnedAt = new Date();
+    const reversalJournal = this.ledgerService.postReturnReversal(payment, { reason: cleanReason, actorId, returnedAt });
+    const updated = this.store.updatePayment(paymentId, {
+      status: 'Returned',
+      returnDetails: { reason: cleanReason, actorId, returnedAt: returnedAt.toISOString(), reversalJournalId: reversalJournal.id },
+      updated: 'just now',
+      updatedAt: returnedAt.toISOString(),
+    });
+    updated.auditTrail = appendAuditEvent(updated, {
+      type: 'payment.returned',
+      label: 'Payment return processed and settlement reversed',
+      actorId,
+      reason: `${cleanReason} Reversal journal ${reversalJournal.id} reverses ${reversalJournal.reversesJournalId}.`,
+      previousStatus: 'SETTLED',
+      newStatus: 'RETURNED',
+      occurredAt: returnedAt,
+    });
+    const saved = this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
+    this.store.enqueueOutbox({
+      eventId: `EVT-RETURN-${paymentId}`,
+      eventType: 'payment.returned',
+      eventVersion: 1,
+      aggregateId: paymentId,
+      correlationId: `CORR-${paymentId.slice(-5)}`,
+      occurredAt: returnedAt.toISOString(),
+      payload: { paymentId, reversalJournalId: reversalJournal.id, reversesJournalId: reversalJournal.reversesJournalId },
+    });
+    return saved;
   }
 
   refreshQuote(paymentId, actorId = 'USR-MAKER-01') {

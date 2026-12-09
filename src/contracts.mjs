@@ -69,5 +69,6 @@ export const API_ERROR_CODES = Object.freeze({
   NETWORK_ALREADY_DISPATCHED: 'network_already_dispatched',
   NETWORK_NOT_DISPATCHED: 'network_not_dispatched',
   OUTBOX_EVENT_NOT_PENDING: 'outbox_event_not_pending',
+  PAYMENT_NOT_SETTLED: 'payment_not_settled',
   INTERNAL_ERROR: 'internal_error',
 });

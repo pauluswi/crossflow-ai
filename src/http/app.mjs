@@ -304,6 +304,19 @@ async function routeApi(request, response, url) {
     });
     return sendJson(response, 200, result);
   }
+  const paymentReturnMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/return$/);
+  if (paymentReturnMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations']);
+    const key = requireIdempotencyKey(request);
+    let paymentId;
+    try { paymentId = decodeURIComponent(paymentReturnMatch[1]); }
+    catch { throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' }); }
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, paymentId, command: 'return', body });
+    const result = memoryStore.executeIdempotently(`payment.return:${key}`, fingerprint, () => paymentService.processReturn(paymentId, body, actor.id));
+    return sendJson(response, 200, result);
+  }
   const paymentDecisionMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(approval|screening-disposition)$/);
   if (paymentDecisionMatch && request.method === 'POST') {
     const actor = demoActor(request);
@@ -353,6 +366,7 @@ async function routeApi(request, response, url) {
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)
+      || /^\/api\/payments\/[^/]+\/return$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();
