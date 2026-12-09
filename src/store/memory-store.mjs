@@ -14,6 +14,7 @@ function freshState() {
     journals: [],
     statements: [],
     reconciliationExceptions: [],
+    riskAssessments: [],
   };
 }
 
@@ -101,6 +102,17 @@ export const memoryStore = {
     if (index < 0) return null;
     state.reconciliationExceptions[index] = { ...state.reconciliationExceptions[index], ...update };
     return structuredClone(state.reconciliationExceptions[index]);
+  },
+  upsertRiskAssessment(assessment) {
+    if (!state) state = freshState();
+    const index = state.riskAssessments.findIndex(item => item.paymentId === assessment.paymentId && item.modelVersion === assessment.modelVersion);
+    if (index < 0) state.riskAssessments.push(structuredClone(assessment));
+    else state.riskAssessments[index] = structuredClone(assessment);
+    return structuredClone(assessment);
+  },
+  listRiskAssessments() {
+    if (!state) state = freshState();
+    return structuredClone(state.riskAssessments);
   },
   attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();

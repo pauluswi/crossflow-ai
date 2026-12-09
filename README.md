@@ -37,8 +37,9 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Reconciliation exception queue with assignment, investigation notes, and reasoned resolution.
 - Network scenarios include settled, accepted, pending, timeout, rejected, and returned outcomes; a timeout creates an investigation case and is never retried automatically.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
+- Versioned synthetic anomaly assessments with signal contributions, feature references, and advisory-only risk scores.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `POST /api/payments/{id}/return`, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ledger/journals`, `/api/reconciliation/statements`, `/api/reconciliation/exceptions`, `/api/ai/insights`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `POST /api/payments/{id}/return`, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ledger/journals`, `/api/reconciliation/statements`, `/api/reconciliation/exceptions`, `/api/ai/insights`, `/api/ai/risk-assessments`, and `POST /api/demo/reset`.
 
 The outbox relay is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Operations users can inspect `GET /api/operations/outbox` and manually simulate an attempt with `POST /api/operations/outbox/{eventId}/attempt` using `{"outcome":"delivered"}`, `{"outcome":"transient_failure"}`, or `{"outcome":"permanent_failure"}`. Transient failures remain pending for retry and move to `dead-letter` after three attempts; permanent failures move there immediately. This does not run a background worker or implement production broker delivery.
 
@@ -49,6 +50,8 @@ Operations or compliance demo users can import statement-shaped JSON with `POST 
 The reconciliation exception workbench lists unmatched statement entries and posted journals. `GET /api/reconciliation/exceptions` returns the queue; operations or compliance users can append a note and optional assignment at `POST /api/reconciliation/exceptions/{exceptionId}/note`, or close an investigated exception with a reason at `/resolve`. Closing an exception records the investigation outcome only; it does not alter a journal or mark a statement match as confirmed.
 
 Payment operations can return a newly settled payment from its detail page or with `POST /api/payments/{id}/return` and a 5–500 character reason. Processing appends a new reversal journal whose entries mirror the original settlement journal with debit and credit sides swapped; the original journal is retained. Seeded settled examples cannot be returned because they do not have posted journals.
+
+The first Milestone 4 anomaly scorer is deterministic and rule-based, not a trained model. `GET /api/ai/risk-assessments` computes synthetic amount, sender-frequency, and screening-review signals with feature and model version metadata. `POST /api/ai/risk-assessments/refresh` recomputes and records assessments in memory. Scores are advisory and do not alter payment status, route, or approval decisions.
 
 ## Project structure
 

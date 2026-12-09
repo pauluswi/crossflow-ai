@@ -8,6 +8,7 @@ import { OperationsService } from '../operations/operations-service.mjs';
 import { MockAiProvider } from '../ai/mock-ai-provider.mjs';
 import { RoutingService } from '../routing/routing-service.mjs';
 import { ReconciliationService } from '../operations/reconciliation-service.mjs';
+import { SyntheticAnomalyScorer } from '../ai/synthetic-anomaly-scorer.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 import { ApiError, toErrorBody } from './api-error.mjs';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
@@ -27,6 +28,7 @@ const operationsService = new OperationsService();
 const aiProvider = new MockAiProvider();
 const routingService = new RoutingService();
 const reconciliationService = new ReconciliationService();
+const riskScorer = new SyntheticAnomalyScorer();
 const DEMO_ACTORS = Object.freeze({
   'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
   'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
@@ -377,13 +379,23 @@ async function routeApi(request, response, url) {
   if (url.pathname === '/api/ai/insights' && request.method === 'GET') {
     return sendJson(response, 200, aiProvider.listInsights());
   }
+  if (url.pathname === '/api/ai/risk-assessments' && request.method === 'GET') {
+    const assessments = riskScorer.list();
+    return sendJson(response, 200, { assessments, modelVersion: assessments[0]?.modelVersion || 'synthetic-anomaly-rules-v1.0.0', sourceType: 'deterministic synthetic rules' });
+  }
+  if (url.pathname === '/api/ai/risk-assessments/refresh' && request.method === 'POST') {
+    const key = requireIdempotencyKey(request);
+    const body = await readJsonBody(request);
+    const result = memoryStore.executeIdempotently(`ai.risk-refresh:${key}`, stableStringify(body), () => riskScorer.assessAll());
+    return sendJson(response, 200, { assessments: result, modelVersion: result[0]?.modelVersion || 'synthetic-anomaly-rules-v1.0.0', sourceType: 'deterministic synthetic rules' });
+  }
   if (url.pathname === '/api/demo/reset' && request.method === 'POST') {
     memoryStore.reset();
     return sendJson(response, 200, { ok: true, dashboard: analyticsService.dashboard() });
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)
