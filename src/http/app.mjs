@@ -149,6 +149,11 @@ async function routeApi(request, response, url) {
       deadLetter: events.filter(event => event.status === 'dead-letter').length,
     });
   }
+  if (url.pathname === '/api/ledger/journals' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations']);
+    const journals = paymentService.ledgerService.listJournals();
+    return sendJson(response, 200, { journals, total: journals.length });
+  }
   const outboxAttemptMatch = url.pathname.match(/^\/api\/operations\/outbox\/([^/]+)\/attempt$/);
   if (outboxAttemptMatch && request.method === 'POST') {
     const actor = demoActor(request);
@@ -303,7 +308,7 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)

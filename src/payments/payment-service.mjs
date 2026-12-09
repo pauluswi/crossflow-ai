@@ -5,6 +5,7 @@ import { createIndicativeQuote, validateAndNormalizeInstruction } from '../fx/mo
 import { MockScreeningProvider } from '../compliance/mock-screening-provider.mjs';
 import { MockNetworkSimulator } from '../network/mock-network-simulator.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
+import { LedgerService } from '../ledger/ledger-service.mjs';
 
 const PAGE_SIZES = [5, 10, 25, 50];
 
@@ -118,10 +119,11 @@ function messageReferences(payment) {
 }
 
 export class PaymentService {
-  constructor(store = memoryStore, screeningProvider = new MockScreeningProvider(), networkSimulator = new MockNetworkSimulator()) {
+  constructor(store = memoryStore, screeningProvider = new MockScreeningProvider(), networkSimulator = new MockNetworkSimulator(), ledgerService = new LedgerService(store)) {
     this.store = store;
     this.screeningProvider = screeningProvider;
     this.networkSimulator = networkSimulator;
+    this.ledgerService = ledgerService;
   }
 
   list({ query = '', status = '', corridor = '', from = '', to = '', page = 1, pageSize = 10 } = {}) {
@@ -377,6 +379,7 @@ export class PaymentService {
         networkStatus: networkInstruction.networkStatus,
       },
     });
+    this.ledgerService.postSettlement(saved);
     return saved;
   }
 

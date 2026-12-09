@@ -31,12 +31,15 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Maker-checker approval and compliance review queues with local role checks, recorded decisions, and audit timeline entries.
 - Deterministic route comparison and selection followed by scenario-driven network simulation, pacs.008 example XML, and simulator references.
 - Local in-memory outbox records for network dispatch events, visible to the operations role at `GET /api/operations/outbox`.
+- Balanced, immutable settlement journals for newly simulated settled payments, available to operations at `GET /api/ledger/journals`.
 - Network scenarios include settled, accepted, pending, timeout, rejected, and returned outcomes; a timeout creates an investigation case and is never retried automatically.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
 - Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ai/insights`, and `POST /api/demo/reset`.
 
 The outbox relay is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Operations users can inspect `GET /api/operations/outbox` and manually simulate an attempt with `POST /api/operations/outbox/{eventId}/attempt` using `{"outcome":"delivered"}`, `{"outcome":"transient_failure"}`, or `{"outcome":"permanent_failure"}`. Transient failures remain pending for retry and move to `dead-letter` after three attempts; permanent failures move there immediately. This does not run a background worker or implement production broker delivery.
+
+Settlement journals are created only for newly simulated successful settlement outcomes. Each journal balances debit and credit entries independently per currency using integer minor units and is idempotent by payment and journal type. Statement ingestion, matching, returns/reversals, and journal history for pre-seeded payments are not implemented yet.
 
 ## Project structure
 

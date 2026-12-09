@@ -11,6 +11,7 @@ function freshState() {
     aiInsights: createSeedInsights(),
     idempotency: new Map(),
     outbox: [],
+    journals: [],
   };
 }
 
@@ -50,6 +51,17 @@ export const memoryStore = {
   listOutbox() {
     if (!state) state = freshState();
     return structuredClone(state.outbox);
+  },
+  createJournal(journal) {
+    if (!state) state = freshState();
+    const existing = state.journals.find(item => item.paymentId === journal.paymentId && item.type === journal.type);
+    if (existing) return structuredClone(existing);
+    state.journals.push(structuredClone(journal));
+    return structuredClone(journal);
+  },
+  listJournals() {
+    if (!state) state = freshState();
+    return structuredClone(state.journals);
   },
   attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();
