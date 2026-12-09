@@ -39,7 +39,7 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Versioned synthetic anomaly assessments with signal contributions, feature references, and advisory-only risk scores.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `POST /api/payments/{id}/return`, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ledger/journals`, `/api/reconciliation/statements`, `/api/reconciliation/exceptions`, `/api/ai/insights`, `/api/ai/risk-assessments`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `POST /api/payments/{id}/return`, `/api/payments/{id}/route-advice`, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ledger/journals`, `/api/reconciliation/statements`, `/api/reconciliation/exceptions`, `/api/ai/insights`, `/api/ai/risk-assessments`, `/api/ai/audit`, and `POST /api/demo/reset`.
 
 The outbox relay is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Operations users can inspect `GET /api/operations/outbox` and manually simulate an attempt with `POST /api/operations/outbox/{eventId}/attempt` using `{"outcome":"delivered"}`, `{"outcome":"transient_failure"}`, or `{"outcome":"permanent_failure"}`. Transient failures remain pending for retry and move to `dead-letter` after three attempts; permanent failures move there immediately. This does not run a background worker or implement production broker delivery.
 
@@ -52,6 +52,10 @@ The reconciliation exception workbench lists unmatched statement entries and pos
 Payment operations can return a newly settled payment from its detail page or with `POST /api/payments/{id}/return` and a 5–500 character reason. Processing appends a new reversal journal whose entries mirror the original settlement journal with debit and credit sides swapped; the original journal is retained. Seeded settled examples cannot be returned because they do not have posted journals.
 
 The first Milestone 4 anomaly scorer is deterministic and rule-based, not a trained model. `GET /api/ai/risk-assessments` computes synthetic amount, sender-frequency, and screening-review signals with feature and model version metadata. `POST /api/ai/risk-assessments/refresh` recomputes and records assessments in memory. Scores are advisory and do not alter payment status, route, or approval decisions.
+
+An AI Gateway facade routes anomaly assessments and advisory insight requests to local providers and records model audit metadata for each result. Operations and compliance demo users can inspect the most recent audit records with `GET /api/ai/audit`; the in-memory log retains up to 1,000 records and resets with the demo. Audit rows include request/actor, use case, provider/model/version, feature or template schema, input references, output, confidence, and timestamp.
+
+The route adviser uses `GET /api/payments/{id}/route-advice?objective=balanced` with `balanced`, `lowest_cost`, `fastest`, or `lowest_fx`. Its weighted heuristic ranks only routes already marked eligible by deterministic corridor policy. The route comparison page explains the recommendation and trade-offs; operations must still select the route. Advice and its model metadata are added to the AI audit log.
 
 ## Project structure
 

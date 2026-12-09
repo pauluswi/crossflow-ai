@@ -15,6 +15,7 @@ function freshState() {
     statements: [],
     reconciliationExceptions: [],
     riskAssessments: [],
+    aiAuditLog: [],
   };
 }
 
@@ -113,6 +114,16 @@ export const memoryStore = {
   listRiskAssessments() {
     if (!state) state = freshState();
     return structuredClone(state.riskAssessments);
+  },
+  appendAiAuditRecord(record) {
+    if (!state) state = freshState();
+    state.aiAuditLog.unshift(structuredClone(record));
+    if (state.aiAuditLog.length > 1000) state.aiAuditLog.length = 1000;
+    return structuredClone(record);
+  },
+  listAiAuditLog() {
+    if (!state) state = freshState();
+    return structuredClone(state.aiAuditLog);
   },
   attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();

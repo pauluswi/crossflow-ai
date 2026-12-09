@@ -9,6 +9,8 @@ import { MockAiProvider } from '../ai/mock-ai-provider.mjs';
 import { RoutingService } from '../routing/routing-service.mjs';
 import { ReconciliationService } from '../operations/reconciliation-service.mjs';
 import { SyntheticAnomalyScorer } from '../ai/synthetic-anomaly-scorer.mjs';
+import { AiGateway } from '../ai/ai-gateway.mjs';
+import { RouteAdvisor } from '../ai/route-advisor.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 import { ApiError, toErrorBody } from './api-error.mjs';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
@@ -29,6 +31,8 @@ const aiProvider = new MockAiProvider();
 const routingService = new RoutingService();
 const reconciliationService = new ReconciliationService();
 const riskScorer = new SyntheticAnomalyScorer();
+const routeAdvisor = new RouteAdvisor();
+const aiGateway = new AiGateway({ riskAssessmentProvider: riskScorer, insightsProvider: aiProvider, routeRecommendationProvider: routeAdvisor });
 const DEMO_ACTORS = Object.freeze({
   'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
   'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
@@ -306,6 +310,16 @@ async function routeApi(request, response, url) {
     if (paymentRoutingMatch[2] === 'routes') return sendJson(response, 200, routingService.evaluate(paymentId));
     return sendJson(response, 200, paymentService.networkStatus(paymentId));
   }
+  const routeAdviceMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/route-advice$/);
+  if (routeAdviceMatch && request.method === 'GET') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations']);
+    let paymentId;
+    try { paymentId = decodeURIComponent(routeAdviceMatch[1]); }
+    catch { throw ApiError.badRequest('The payment identifier is not valid URL encoding.', { field: 'paymentId' }); }
+    const evaluation = routingService.evaluate(paymentId);
+    return sendJson(response, 200, aiGateway.recommendRoute({ evaluation, objective: url.searchParams.get('objective') || 'balanced', actorId: actor.id, requestId: randomUUID() }));
+  }
   const paymentCommandMatch = url.pathname.match(/^\/api\/payments\/([^/]+)\/(submit|quote)$/);
   if (paymentCommandMatch && request.method === 'POST') {
     const actor = demoActor(request);
@@ -377,17 +391,26 @@ async function routeApi(request, response, url) {
     return sendJson(response, 200, result);
   }
   if (url.pathname === '/api/ai/insights' && request.method === 'GET') {
-    return sendJson(response, 200, aiProvider.listInsights());
+    const actor = demoActor(request);
+    const result = aiGateway.listInsights({ actorId: actor.id, requestId: randomUUID() });
+    return sendJson(response, 200, result.insights);
   }
   if (url.pathname === '/api/ai/risk-assessments' && request.method === 'GET') {
-    const assessments = riskScorer.list();
-    return sendJson(response, 200, { assessments, modelVersion: assessments[0]?.modelVersion || 'synthetic-anomaly-rules-v1.0.0', sourceType: 'deterministic synthetic rules' });
+    const actor = demoActor(request);
+    return sendJson(response, 200, aiGateway.runRiskAssessments({ actorId: actor.id, requestId: randomUUID() }));
   }
   if (url.pathname === '/api/ai/risk-assessments/refresh' && request.method === 'POST') {
+    const actor = demoActor(request);
     const key = requireIdempotencyKey(request);
     const body = await readJsonBody(request);
-    const result = memoryStore.executeIdempotently(`ai.risk-refresh:${key}`, stableStringify(body), () => riskScorer.assessAll());
-    return sendJson(response, 200, { assessments: result, modelVersion: result[0]?.modelVersion || 'synthetic-anomaly-rules-v1.0.0', sourceType: 'deterministic synthetic rules' });
+    const fingerprint = stableStringify({ actorId: actor.id, body });
+    const result = memoryStore.executeIdempotently(`ai.risk-refresh:${key}`, fingerprint, () => aiGateway.runRiskAssessments({ actorId: actor.id, requestId: randomUUID(), refresh: true }));
+    return sendJson(response, 200, result);
+  }
+  if (url.pathname === '/api/ai/audit' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations', 'compliance']);
+    const records = aiGateway.auditLog();
+    return sendJson(response, 200, { records, total: records.length });
   }
   if (url.pathname === '/api/demo/reset' && request.method === 'POST') {
     memoryStore.reset();
@@ -395,14 +418,14 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/ai/audit', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/return$/.test(url.pathname)
       || /^\/api\/reconciliation\/exceptions\/[^/]+\/(note|resolve)$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
-      || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
+      || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route-advice|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();
     throw ApiError.notFound('The requested API endpoint was not found.');
   }

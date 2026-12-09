@@ -48,7 +48,7 @@ export class SyntheticAnomalyScorer {
         band: score >= 60 ? 'high' : score >= 30 ? 'elevated' : 'low',
         confidence: Number((0.7 + score / 300).toFixed(2)),
         signals,
-        inputReferences: [payment.id, ...new Set(signals.flatMap(signal => signal.paymentReferences || []))],
+        inputReferences: [...new Set([payment.id, ...signals.flatMap(signal => signal.paymentReferences || [])])],
         rationale: signals.length ? 'Score is the capped sum of deterministic synthetic rule contributions.' : 'No configured synthetic anomaly rule matched this payment snapshot.',
         advisoryOnly: true,
       };
