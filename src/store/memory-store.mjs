@@ -10,6 +10,7 @@ function freshState() {
     dashboardMetrics: createSeedDashboardMetrics(),
     aiInsights: createSeedInsights(),
     idempotency: new Map(),
+    outbox: [],
   };
 }
 
@@ -37,6 +38,25 @@ export const memoryStore = {
     if (index < 0) return null;
     state.payments[index] = { ...state.payments[index], ...update };
     return structuredClone(state.payments[index]);
+  },
+  enqueueOutbox(event) {
+    if (!state) state = freshState();
+    const existing = state.outbox.find(item => item.eventId === event.eventId);
+    if (existing) return structuredClone(existing);
+    const record = { ...event, status: 'pending', attempts: 0, createdAt: new Date().toISOString(), deliveredAt: null, lastError: null };
+    state.outbox.push(record);
+    return structuredClone(record);
+  },
+  listOutbox() {
+    if (!state) state = freshState();
+    return structuredClone(state.outbox);
+  },
+  updateOutbox(eventId, update) {
+    if (!state) state = freshState();
+    const index = state.outbox.findIndex(item => item.eventId === eventId);
+    if (index < 0) return null;
+    state.outbox[index] = { ...state.outbox[index], ...update };
+    return structuredClone(state.outbox[index]);
   },
   executeIdempotently(key, fingerprint, operation) {
     if (!state) state = freshState();

@@ -30,10 +30,13 @@ The launcher starts the server, waits until it is ready, opens <http://127.0.0.1
 - Guided payment initiation for both corridors and reverse directions, including decimal-safe mock fees/FX, saved drafts, and idempotent submission.
 - Maker-checker approval and compliance review queues with local role checks, recorded decisions, and audit timeline entries.
 - Deterministic route comparison and selection followed by scenario-driven network simulation, pacs.008 example XML, and simulator references.
+- Local in-memory outbox records for network dispatch events, visible to the operations role at `GET /api/operations/outbox`.
 - Network scenarios include settled, accepted, pending, timeout, rejected, and returned outcomes; a timeout creates an investigation case and is never retried automatically.
 - AI Insights page with deterministic advisory examples and confidence/version labels.
 - Placeholder navigation for the next workbenches; a read-only copilot demonstration is available.
-- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/ai/insights`, and `POST /api/demo/reset`.
+- Local JSON endpoints: `/api/health`, `/api/dashboard`, paginated/filterable `/api/payments`, `/api/payments/{id}`, `GET /api/fx/quote`, idempotent payment commands, `/api/approvals/queue`, `/api/compliance/reviews`, `/api/operations/outbox`, `/api/ai/insights`, and `POST /api/demo/reset`.
+
+The outbox is a local workflow demonstration only: records live in process memory, reset with the demo, and are not published to Kafka or another broker. Delivery workers, retries, and a dead-letter queue remain roadmap work.
 
 ## Project structure
 

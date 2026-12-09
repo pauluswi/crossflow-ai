@@ -362,7 +362,22 @@ export class PaymentService {
         previousStatus: 'NETWORK_PENDING', newStatus: 'NETWORK_PENDING', occurredAt: now,
       });
     }
-    return this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
+    const saved = this.store.updatePayment(paymentId, { auditTrail: updated.auditTrail });
+    this.store.enqueueOutbox({
+      eventId: `EVT-${networkInstruction.networkReference}`,
+      eventType: 'payment.network-dispatched',
+      eventVersion: 1,
+      aggregateId: paymentId,
+      correlationId: `CORR-${paymentId.slice(-5)}`,
+      occurredAt: now.toISOString(),
+      payload: {
+        paymentId,
+        networkReference: networkInstruction.networkReference,
+        scenarioKey,
+        networkStatus: networkInstruction.networkStatus,
+      },
+    });
+    return saved;
   }
 
   networkStatus(paymentId) {

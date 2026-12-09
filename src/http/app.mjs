@@ -136,6 +136,17 @@ async function routeApi(request, response, url) {
   if (url.pathname === '/api/operations/queues' && request.method === 'GET') {
     return sendJson(response, 200, operationsService.queues());
   }
+  if (url.pathname === '/api/operations/outbox' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations']);
+    const events = memoryStore.listOutbox();
+    return sendJson(response, 200, {
+      mode: 'local-memory',
+      deliveryConfigured: false,
+      events,
+      total: events.length,
+      pending: events.filter(event => event.status === 'pending').length,
+    });
+  }
   if (url.pathname === '/api/approvals/queue' && request.method === 'GET') {
     requireRole(demoActor(request), ['checker', 'operations']);
     return sendJson(response, 200, operationsService.approvalQueue());
@@ -268,7 +279,7 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
