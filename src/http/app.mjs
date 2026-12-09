@@ -7,6 +7,7 @@ import { AnalyticsService } from '../analytics/analytics-service.mjs';
 import { OperationsService } from '../operations/operations-service.mjs';
 import { MockAiProvider } from '../ai/mock-ai-provider.mjs';
 import { RoutingService } from '../routing/routing-service.mjs';
+import { ReconciliationService } from '../operations/reconciliation-service.mjs';
 import { memoryStore } from '../store/memory-store.mjs';
 import { ApiError, toErrorBody } from './api-error.mjs';
 import { API_ERROR_CODES, CORRIDORS, PAYMENT_STATUSES } from '../contracts.mjs';
@@ -25,6 +26,7 @@ const analyticsService = new AnalyticsService();
 const operationsService = new OperationsService();
 const aiProvider = new MockAiProvider();
 const routingService = new RoutingService();
+const reconciliationService = new ReconciliationService();
 const DEMO_ACTORS = Object.freeze({
   'USR-MAKER-01': { id: 'USR-MAKER-01', name: 'Aditya Rahman', role: 'maker' },
   'USR-CHECKER-01': { id: 'USR-CHECKER-01', name: 'Nadia Putri', role: 'checker' },
@@ -153,6 +155,45 @@ async function routeApi(request, response, url) {
     requireRole(demoActor(request), ['operations']);
     const journals = paymentService.ledgerService.listJournals();
     return sendJson(response, 200, { journals, total: journals.length });
+  }
+  if (url.pathname === '/api/reconciliation/statements' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations', 'compliance']);
+    return sendJson(response, 200, reconciliationService.list());
+  }
+  if (url.pathname === '/api/reconciliation/statements' && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
+    const key = requireIdempotencyKey(request);
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, body });
+    const result = memoryStore.executeIdempotently(`reconciliation.import:${key}`, fingerprint, () => reconciliationService.ingest(body));
+    return sendJson(response, 201, result);
+  }
+  if (url.pathname === '/api/reconciliation/statements/generate' && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
+    const key = requireIdempotencyKey(request);
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, command: 'generate-statement', body });
+    const result = memoryStore.executeIdempotently(`reconciliation.generate:${key}`, fingerprint, () => reconciliationService.generateFromJournals(actor.id));
+    return sendJson(response, 201, result);
+  }
+  const reconciliationConfirmMatch = url.pathname.match(/^\/api\/reconciliation\/statements\/([^/]+)\/entries\/([^/]+)\/confirm$/);
+  if (reconciliationConfirmMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
+    const key = requireIdempotencyKey(request);
+    let statementId;
+    let entryId;
+    try {
+      statementId = decodeURIComponent(reconciliationConfirmMatch[1]);
+      entryId = decodeURIComponent(reconciliationConfirmMatch[2]);
+    } catch { throw ApiError.badRequest('A reconciliation identifier is not valid URL encoding.'); }
+    const body = await readJsonBody(request);
+    if (typeof body.journalId !== 'string' || !body.journalId) throw ApiError.badRequest('journalId is required.', { field: 'journalId' });
+    const fingerprint = stableStringify({ actorId: actor.id, statementId, entryId, journalId: body.journalId });
+    const result = memoryStore.executeIdempotently(`reconciliation.confirm:${key}`, fingerprint, () => reconciliationService.confirm(statementId, entryId, body.journalId, actor.id));
+    return sendJson(response, 200, result);
   }
   const outboxAttemptMatch = url.pathname.match(/^\/api\/operations\/outbox\/([^/]+)\/attempt$/);
   if (outboxAttemptMatch && request.method === 'POST') {
@@ -308,9 +349,10 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
+      || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();

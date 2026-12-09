@@ -12,6 +12,7 @@ function freshState() {
     idempotency: new Map(),
     outbox: [],
     journals: [],
+    statements: [],
   };
 }
 
@@ -62,6 +63,25 @@ export const memoryStore = {
   listJournals() {
     if (!state) state = freshState();
     return structuredClone(state.journals);
+  },
+  createStatement(statement) {
+    if (!state) state = freshState();
+    if (state.statements.some(item => item.statementId === statement.statementId)) return null;
+    state.statements.push(structuredClone(statement));
+    return structuredClone(statement);
+  },
+  listStatements() {
+    if (!state) state = freshState();
+    return structuredClone(state.statements);
+  },
+  updateStatementEntry(statementId, entryId, update) {
+    if (!state) state = freshState();
+    const statement = state.statements.find(item => item.statementId === statementId);
+    if (!statement) return null;
+    const index = statement.entries.findIndex(entry => entry.entryId === entryId);
+    if (index < 0) return null;
+    statement.entries[index] = { ...statement.entries[index], ...update };
+    return structuredClone(statement.entries[index]);
   },
   attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();

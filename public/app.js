@@ -328,6 +328,22 @@ async function renderAI() {
   pageContent.innerHTML = `${heading('AI insights', 'Explainable decision support for payment risk, routing, delays, and reconciliation.', '<button class="button" data-action="refresh-ai">↻ &nbsp;Refresh assessments</button>')}<div class="ai-disclaimer">✳ &nbsp;AI recommendations are advisory only. Deterministic policy and authorized human decisions remain in control of payment actions.</div><div class="ai-grid">${rows.map(item => `<article class="card ai-card"><div class="ai-card-top"><div class="insight-icon ${item.tone}">${item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲'}</div><div class="ai-type">${escapeHtml(item.type)}</div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.detail)}</p><div class="ai-meta"><span>Payment <b class="payment-id">${escapeHtml(item.payment)}</b></span><span>${escapeHtml(item.model)}</span></div><button class="button" data-action="ai-action" data-label="${escapeHtml(item.action)}">${escapeHtml(item.action)} &nbsp;↗</button></article>`).join('')}</div><div class="card panel insights-preview" style="margin-top:14px"><div class="panel-title">Assessment governance</div><div class="panel-subtitle">Each local mock assessment includes rationale, confidence, source references, and version metadata.</div><div class="ai-meta" style="margin-top:14px"><span>Provider: Local deterministic mock</span><span>Last updated: just now</span><span>Mode: Read-only advisory</span></div></div>`;
 }
 
+async function renderReconciliation() {
+  if (!['Payment operations', 'Compliance analyst'].includes(selectedActor().role)) {
+    roleRequiredPage('Payment operations or Compliance analyst', 'reconciliation');
+    return;
+  }
+  const statements = await get('/api/reconciliation/statements');
+  const entries = statements.flatMap(statement => statement.entries.map(entry => ({ statement, entry })));
+  const rows = entries.length ? entries.map(({ statement, entry }) => {
+    const candidates = entry.candidates.length
+      ? entry.candidates.map(candidate => `<div class="match-candidate"><span><strong>${escapeHtml(candidate.paymentId)}</strong><small>${escapeHtml(candidate.reason)} · ${candidate.score}%</small></span><button class="button compact-button" data-action="confirm-reconciliation" data-statement-id="${escapeHtml(statement.statementId)}" data-entry-id="${escapeHtml(entry.entryId)}" data-journal-id="${escapeHtml(candidate.journalId)}">Confirm</button></div>`).join('')
+      : '<span class="empty-note">No exact currency and amount candidate found.</span>';
+    return `<tr><td><strong>${escapeHtml(statement.statementId)}</strong><small>${escapeHtml(statement.source)}</small></td><td>${escapeHtml(entry.entryId)}<small>${escapeHtml(entry.reference || 'No reference')}</small></td><td>${money(entry.amount, entry.currency)}</td><td>${escapeHtml(entry.valueDate)}</td><td>${entry.status === 'matched' ? `<span class="status settled">Matched</span><small>${escapeHtml(entry.confirmedMatch.paymentId)} · ${escapeHtml(entry.confirmedMatch.actorId)}</small>` : candidates}</td></tr>`;
+  }).join('') : '<tr><td colspan="5"><div class="table-empty"><strong>No statements imported</strong><span>Generate a synthetic statement from posted settlement journals to review matches.</span></div></td></tr>';
+  pageContent.innerHTML = `${heading('Reconciliation', 'Import synthetic statement entries, review exact match candidates, and confirm matches as an authorized analyst.', '<button class="button primary" data-action="generate-statement">Generate simulator statement</button>')}<div class="ai-disclaimer">Matching uses payment reference, currency, and exact amount. A candidate is only a proposal; analyst confirmation records the reconciliation decision.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Statement</th><th>Entry / reference</th><th>Amount</th><th>Value date</th><th>Match review</th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${entries.length} statement entr${entries.length === 1 ? 'y' : 'ies'} · ${statements.length} imported statement${statements.length === 1 ? '' : 's'}</span><span>Local synthetic statement data</span></div></div>`;
+}
+
 function renderPlaceholder(page) {
   const descriptions = { approvals: 'Review maker-checker tasks and record approval evidence.', compliance: 'Investigate screening alerts and capture analyst dispositions.', routing: 'Compare eligible simulated routes, fees, FX impact, and estimated settlement time.', reconciliation: 'Review statement entries, proposed matches, and outstanding exceptions.', operations: 'Work operational queues, cases, assignments, and payment audit history.', copilot: 'Ask read-only questions about the local payment simulation.', administration: 'Manage demo roles, corridor settings, and simulator scenarios.' };
   const title = pageNames[page] || 'Operations';
@@ -354,6 +370,7 @@ async function render() {
     else if (page === 'compliance') await renderComplianceQueue();
     else if (page === 'routing' && routePaymentId) await renderRouteEvaluation(routePaymentId);
     else if (page === 'routing') await renderRoutingQueue();
+    else if (page === 'reconciliation') await renderReconciliation();
     else if (page === 'ai-insights') await renderAI();
     else renderPlaceholder(page);
   } catch (error) {
@@ -391,6 +408,15 @@ document.addEventListener('click', async event => {
     try {
       const status = await get(`/api/payments/${encodeURIComponent(button.dataset.id)}/network-status`);
       toast(`${status.networkReference} · ${status.label} · no resubmission performed`);
+    } catch (error) { toast(error.message); }
+  } else if (action === 'generate-statement') {
+    try { await post('/api/reconciliation/statements/generate', {}, `statement:${crypto.randomUUID()}`); toast('Simulator statement imported. Review proposed matches.'); await render(); }
+    catch (error) { toast(error.message); }
+  } else if (action === 'confirm-reconciliation') {
+    try {
+      await post(`/api/reconciliation/statements/${encodeURIComponent(button.dataset.statementId)}/entries/${encodeURIComponent(button.dataset.entryId)}/confirm`, { journalId: button.dataset.journalId }, `reconcile:${crypto.randomUUID()}`);
+      toast('Statement match confirmed and recorded.');
+      await render();
     } catch (error) { toast(error.message); }
   }
   else if (action === 'payment-page') await loadPaymentResults(Number(button.dataset.page))
