@@ -334,7 +334,7 @@ async function renderReconciliation() {
     roleRequiredPage('Payment operations or Compliance analyst', 'reconciliation');
     return;
   }
-  const statements = await get('/api/reconciliation/statements');
+  const [statements, exceptionResult] = await Promise.all([get('/api/reconciliation/statements'), get('/api/reconciliation/exceptions')]);
   const entries = statements.flatMap(statement => statement.entries.map(entry => ({ statement, entry })));
   const rows = entries.length ? entries.map(({ statement, entry }) => {
     const candidates = entry.candidates.length
@@ -342,7 +342,8 @@ async function renderReconciliation() {
       : '<span class="empty-note">No exact currency and amount candidate found.</span>';
     return `<tr><td><strong>${escapeHtml(statement.statementId)}</strong><small>${escapeHtml(statement.source)}</small></td><td>${escapeHtml(entry.entryId)}<small>${escapeHtml(entry.reference || 'No reference')}</small></td><td>${money(entry.amount, entry.currency)}</td><td>${escapeHtml(entry.valueDate)}</td><td>${entry.status === 'matched' ? `<span class="status settled">Matched</span><small>${escapeHtml(entry.confirmedMatch.paymentId)} · ${escapeHtml(entry.confirmedMatch.actorId)}</small>` : candidates}</td></tr>`;
   }).join('') : '<tr><td colspan="5"><div class="table-empty"><strong>No statements imported</strong><span>Generate a synthetic statement from posted settlement journals to review matches.</span></div></td></tr>';
-  pageContent.innerHTML = `${heading('Reconciliation', 'Import synthetic statement entries, review exact match candidates, and confirm matches as an authorized analyst.', '<button class="button primary" data-action="generate-statement">Generate simulator statement</button>')}<div class="ai-disclaimer">Matching uses payment reference, currency, and exact amount. A candidate is only a proposal; analyst confirmation records the reconciliation decision.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Statement</th><th>Entry / reference</th><th>Amount</th><th>Value date</th><th>Match review</th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${entries.length} statement entr${entries.length === 1 ? 'y' : 'ies'} · ${statements.length} imported statement${statements.length === 1 ? '' : 's'}</span><span>Local synthetic statement data</span></div></div>`;
+  const exceptionRows = exceptionResult.exceptions.length ? exceptionResult.exceptions.map(exception => `<article class="card reconciliation-exception"><div class="exception-heading"><span class="status ${exception.status === 'open' ? 'review' : 'settled'}">${escapeHtml(exception.status)}</span><strong>${escapeHtml(exception.exceptionId)}</strong><span>${escapeHtml(exception.kind)}</span></div><p>${escapeHtml(exception.reason)}${exception.paymentId ? ` · Payment ${escapeHtml(exception.paymentId)}` : ''}${exception.amount ? ` · ${money(exception.amount, exception.currency)}` : ''}</p>${exception.assignedTo ? `<small>Assigned to ${escapeHtml(exception.assignedTo)}</small>` : ''}${exception.notes.map(note => `<div class="exception-note"><strong>${escapeHtml(note.actorId)}</strong> · ${escapeHtml(formatDateTime(note.createdAt))}<p>${escapeHtml(note.note)}</p></div>`).join('')}${exception.resolution ? `<div class="exception-note"><strong>Resolution · ${escapeHtml(exception.resolution.actorId)}</strong><p>${escapeHtml(exception.resolution.reason)}</p></div>` : `<div class="exception-controls"><select class="select-control" data-exception-assignee><option value="">Unassigned</option><option value="USR-OPS-01" ${exception.assignedTo === 'USR-OPS-01' ? 'selected' : ''}>Dimas · Operations</option><option value="USR-COMPLIANCE-01" ${exception.assignedTo === 'USR-COMPLIANCE-01' ? 'selected' : ''}>Rina · Compliance</option></select><textarea class="exception-input" data-exception-note placeholder="Add an investigation note"></textarea><button class="button" data-action="save-exception-note" data-id="${escapeHtml(exception.exceptionId)}">Save note / assignment</button><textarea class="exception-input" data-exception-resolution placeholder="Reason for resolving this exception"></textarea><button class="button primary" data-action="resolve-exception" data-id="${escapeHtml(exception.exceptionId)}">Resolve investigation</button></div>`}</article>`).join('') : '<div class="empty-note">No reconciliation exceptions.</div>';
+  pageContent.innerHTML = `${heading('Reconciliation', 'Import synthetic statement entries, review exact match candidates, and confirm matches as an authorized analyst.', '<button class="button primary" data-action="generate-statement">Generate simulator statement</button>')}<div class="ai-disclaimer">Matching uses payment reference, currency, and exact amount. A candidate is only a proposal; analyst confirmation records the reconciliation decision.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Statement</th><th>Entry / reference</th><th>Amount</th><th>Value date</th><th>Match review</th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${entries.length} statement entr${entries.length === 1 ? 'y' : 'ies'} · ${statements.length} imported statement${statements.length === 1 ? '' : 's'}</span><span>Local synthetic statement data</span></div></div><section class="reconciliation-exceptions"><div class="section-heading"><div><h2>Exception workbench</h2><p>${exceptionResult.open} open · ${exceptionResult.resolved} resolved</p></div></div>${exceptionRows}</section>`;
 }
 
 function renderPlaceholder(page) {
@@ -417,6 +418,24 @@ document.addEventListener('click', async event => {
     try {
       await post(`/api/reconciliation/statements/${encodeURIComponent(button.dataset.statementId)}/entries/${encodeURIComponent(button.dataset.entryId)}/confirm`, { journalId: button.dataset.journalId }, `reconcile:${crypto.randomUUID()}`);
       toast('Statement match confirmed and recorded.');
+      await render();
+    } catch (error) { toast(error.message); }
+  } else if (action === 'save-exception-note') {
+    const card = button.closest('.reconciliation-exception');
+    const note = card.querySelector('[data-exception-note]').value.trim();
+    const assignedTo = card.querySelector('[data-exception-assignee]').value;
+    if (note.length < 3) { toast('Enter an investigation note with at least 3 characters.'); return; }
+    try {
+      await post(`/api/reconciliation/exceptions/${encodeURIComponent(button.dataset.id)}/note`, { note, ...(assignedTo ? { assignedTo } : {}) }, `exception-note:${crypto.randomUUID()}`);
+      toast('Exception note and assignment saved.');
+      await render();
+    } catch (error) { toast(error.message); }
+  } else if (action === 'resolve-exception') {
+    const reason = button.closest('.reconciliation-exception').querySelector('[data-exception-resolution]').value.trim();
+    if (reason.length < 5) { toast('Enter a resolution reason with at least 5 characters.'); return; }
+    try {
+      await post(`/api/reconciliation/exceptions/${encodeURIComponent(button.dataset.id)}/resolve`, { reason }, `exception-resolve:${crypto.randomUUID()}`);
+      toast('Reconciliation exception resolved. No ledger or match state was changed.');
       await render();
     } catch (error) { toast(error.message); }
   } else if (action === 'open-return-dialog') {

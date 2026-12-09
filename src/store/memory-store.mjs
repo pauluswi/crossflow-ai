@@ -13,6 +13,7 @@ function freshState() {
     outbox: [],
     journals: [],
     statements: [],
+    reconciliationExceptions: [],
   };
 }
 
@@ -82,6 +83,24 @@ export const memoryStore = {
     if (index < 0) return null;
     statement.entries[index] = { ...statement.entries[index], ...update };
     return structuredClone(statement.entries[index]);
+  },
+  ensureReconciliationException(exception) {
+    if (!state) state = freshState();
+    const existing = state.reconciliationExceptions.find(item => item.exceptionId === exception.exceptionId);
+    if (existing) return structuredClone(existing);
+    state.reconciliationExceptions.push({ ...exception, status: 'open', assignedTo: null, notes: [], resolution: null, createdAt: new Date().toISOString() });
+    return structuredClone(state.reconciliationExceptions.at(-1));
+  },
+  listReconciliationExceptions() {
+    if (!state) state = freshState();
+    return structuredClone(state.reconciliationExceptions);
+  },
+  updateReconciliationException(exceptionId, update) {
+    if (!state) state = freshState();
+    const index = state.reconciliationExceptions.findIndex(item => item.exceptionId === exceptionId);
+    if (index < 0) return null;
+    state.reconciliationExceptions[index] = { ...state.reconciliationExceptions[index], ...update };
+    return structuredClone(state.reconciliationExceptions[index]);
   },
   attemptOutbox(eventId, outcome) {
     if (!state) state = freshState();

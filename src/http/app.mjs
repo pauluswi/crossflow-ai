@@ -178,6 +178,27 @@ async function routeApi(request, response, url) {
     const result = memoryStore.executeIdempotently(`reconciliation.generate:${key}`, fingerprint, () => reconciliationService.generateFromJournals(actor.id));
     return sendJson(response, 201, result);
   }
+  if (url.pathname === '/api/reconciliation/exceptions' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations', 'compliance']);
+    const exceptions = reconciliationService.listExceptions();
+    return sendJson(response, 200, { exceptions, total: exceptions.length, open: exceptions.filter(item => item.status === 'open').length, resolved: exceptions.filter(item => item.status === 'resolved').length });
+  }
+  const reconciliationExceptionMatch = url.pathname.match(/^\/api\/reconciliation\/exceptions\/([^/]+)\/(note|resolve)$/);
+  if (reconciliationExceptionMatch && request.method === 'POST') {
+    const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
+    const key = requireIdempotencyKey(request);
+    let exceptionId;
+    try { exceptionId = decodeURIComponent(reconciliationExceptionMatch[1]); }
+    catch { throw ApiError.badRequest('The reconciliation exception identifier is not valid URL encoding.', { field: 'exceptionId' }); }
+    const command = reconciliationExceptionMatch[2];
+    const body = await readJsonBody(request);
+    const fingerprint = stableStringify({ actorId: actor.id, exceptionId, command, body });
+    const result = memoryStore.executeIdempotently(`reconciliation.exception.${command}:${key}`, fingerprint, () => command === 'note'
+      ? reconciliationService.addExceptionNote(exceptionId, body, actor.id)
+      : reconciliationService.resolveException(exceptionId, body.reason, actor.id));
+    return sendJson(response, 200, result);
+  }
   const reconciliationConfirmMatch = url.pathname.match(/^\/api\/reconciliation\/statements\/([^/]+)\/entries\/([^/]+)\/confirm$/);
   if (reconciliationConfirmMatch && request.method === 'POST') {
     const actor = demoActor(request);
@@ -362,11 +383,12 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/return$/.test(url.pathname)
+      || /^\/api\/reconciliation\/exceptions\/[^/]+\/(note|resolve)$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+$/.test(url.pathname)
       || /^\/api\/payments\/[^/]+\/(submit|quote|approval|screening-disposition|routes|network-status|route|dispatch)$/.test(url.pathname);
     if (knownPath) throw ApiError.methodNotAllowed();

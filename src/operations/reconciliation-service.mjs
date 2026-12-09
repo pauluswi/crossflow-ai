@@ -114,6 +114,81 @@ export class ReconciliationService {
     const alreadyMatched = this.store.listStatements().some(item => item.entries.some(other => other.status === 'matched' && other.confirmedMatch?.journalId === journalId));
     if (alreadyMatched) throw ApiError.conflict('journal_already_reconciled', 'This journal is already matched to a statement entry.');
     const match = { journalId, paymentId: candidates.find(candidate => candidate.journalId === journalId).paymentId, actorId, confirmedAt: new Date().toISOString() };
-    return this.store.updateStatementEntry(statementId, entryId, { status: 'matched', confirmedMatch: match });
+    const confirmed = this.store.updateStatementEntry(statementId, entryId, { status: 'matched', confirmedMatch: match });
+    const resolvedAt = match.confirmedAt;
+    for (const exceptionId of [`EXC-ENTRY-${statementId}-${entryId}`, `EXC-JOURNAL-${journalId}`]) {
+      const exception = this.store.listReconciliationExceptions().find(item => item.exceptionId === exceptionId && item.status === 'open');
+      if (exception) this.store.updateReconciliationException(exceptionId, {
+        status: 'resolved',
+        resolution: { reason: `Matched to ${journalId}.`, actorId, resolvedAt },
+      });
+    }
+    return confirmed;
+  }
+
+  listExceptions() {
+    const statements = this.store.listStatements();
+    const journals = this.store.listJournals();
+    const matchedJournalIds = new Set(statements.flatMap(statement => statement.entries.filter(entry => entry.status === 'matched').map(entry => entry.confirmedMatch?.journalId)));
+    for (const statement of statements) {
+      for (const entry of statement.entries.filter(item => item.status !== 'matched')) {
+        const candidates = entryCandidates(entry, journals, matchedJournalIds);
+        this.store.ensureReconciliationException({
+          exceptionId: `EXC-ENTRY-${statement.statementId}-${entry.entryId}`,
+          kind: 'unmatched-statement-entry',
+          statementId: statement.statementId,
+          entryId: entry.entryId,
+          reference: entry.reference,
+          amount: entry.amount,
+          currency: entry.currency,
+          reason: candidates.length ? 'A match candidate is waiting for analyst confirmation.' : 'No posted journal matches this statement entry amount and currency.',
+          candidateCount: candidates.length,
+        });
+      }
+    }
+    for (const journal of journals.filter(item => !matchedJournalIds.has(item.id))) {
+      const leg = statementLeg(journal);
+      if (!leg) continue;
+      this.store.ensureReconciliationException({
+        exceptionId: `EXC-JOURNAL-${journal.id}`,
+        kind: 'unmatched-ledger-journal',
+        journalId: journal.id,
+        paymentId: journal.paymentId,
+        amount: leg.amount,
+        currency: leg.currency,
+        reason: 'No confirmed statement match exists for this posted journal.',
+        candidateCount: 0,
+      });
+    }
+    return this.store.listReconciliationExceptions().sort((a, b) => a.status.localeCompare(b.status) || a.createdAt.localeCompare(b.createdAt));
+  }
+
+  addExceptionNote(exceptionId, { note, assignedTo }, actorId) {
+    const exception = this.listExceptions().find(item => item.exceptionId === exceptionId);
+    if (!exception) throw ApiError.notFound(`Reconciliation exception ${exceptionId} was not found.`);
+    if (exception.status !== 'open') throw ApiError.conflict('reconciliation_exception_closed', 'A resolved exception cannot be changed.');
+    if (typeof note !== 'string' || note.trim().length < 3 || note.trim().length > 1000) {
+      throw ApiError.badRequest('An exception note of 3–1000 characters is required.', { field: 'note', minLength: 3, maxLength: 1000 });
+    }
+    if (assignedTo !== undefined && !['USR-OPS-01', 'USR-COMPLIANCE-01'].includes(assignedTo)) {
+      throw ApiError.badRequest('assignedTo must identify an operations or compliance demo user.', { field: 'assignedTo' });
+    }
+    return this.store.updateReconciliationException(exceptionId, {
+      ...(assignedTo !== undefined ? { assignedTo } : {}),
+      notes: [...exception.notes, { note: note.trim(), actorId, createdAt: new Date().toISOString() }],
+    });
+  }
+
+  resolveException(exceptionId, reason, actorId) {
+    const exception = this.listExceptions().find(item => item.exceptionId === exceptionId);
+    if (!exception) throw ApiError.notFound(`Reconciliation exception ${exceptionId} was not found.`);
+    if (exception.status !== 'open') throw ApiError.conflict('reconciliation_exception_closed', 'This reconciliation exception is already resolved.');
+    if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
+      throw ApiError.badRequest('A resolution reason of 5–500 characters is required.', { field: 'reason', minLength: 5, maxLength: 500 });
+    }
+    return this.store.updateReconciliationException(exceptionId, {
+      status: 'resolved',
+      resolution: { reason: reason.trim(), actorId, resolvedAt: new Date().toISOString() },
+    });
   }
 }
