@@ -146,7 +146,12 @@ async function routeApi(request, response, url) {
     return sendJson(response, 200, analyticsService.dashboard());
   }
   if (url.pathname === '/api/operations/queues' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations']);
     return sendJson(response, 200, operationsService.queues());
+  }
+  if (url.pathname === '/api/operations/snapshot' && request.method === 'GET') {
+    requireRole(demoActor(request), ['operations']);
+    return sendJson(response, 200, operationsService.operationalSnapshot());
   }
   if (url.pathname === '/api/operations/outbox' && request.method === 'GET') {
     requireRole(demoActor(request), ['operations']);
@@ -436,7 +441,7 @@ async function routeApi(request, response, url) {
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/reconciliation/suggestions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/ai/audit', '/api/copilot/query', '/api/demo/reset'].includes(url.pathname)
+    const knownPath = ['/api/health', '/api/dashboard', '/api/operations/queues', '/api/operations/snapshot', '/api/operations/outbox', '/api/ledger/journals', '/api/reconciliation/statements', '/api/reconciliation/statements/generate', '/api/reconciliation/exceptions', '/api/reconciliation/suggestions', '/api/approvals/queue', '/api/compliance/reviews', '/api/payments', '/api/ai/insights', '/api/ai/risk-assessments', '/api/ai/risk-assessments/refresh', '/api/ai/audit', '/api/copilot/query', '/api/demo/reset'].includes(url.pathname)
       || url.pathname === '/api/fx/quote'
       || /^\/api\/operations\/outbox\/[^/]+\/attempt$/.test(url.pathname)
       || /^\/api\/reconciliation\/statements\/[^/]+\/entries\/[^/]+\/confirm$/.test(url.pathname)

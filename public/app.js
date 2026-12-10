@@ -340,6 +340,20 @@ async function renderAI() {
   pageContent.innerHTML = `${heading('AI insights', 'Explainable decision support for payment risk, routing, delays, and reconciliation.', '<button class="button" data-action="refresh-ai">↻ &nbsp;Refresh assessments</button>')}<div class="ai-disclaimer">✳ &nbsp;Risk scores use versioned deterministic rules over synthetic payment features. They are advisory only and cannot change payment state or replace screening policy.</div><section class="risk-assessment-section"><div class="section-heading"><div><h2>Synthetic anomaly assessments</h2><p>${riskResponse.assessments.length} payments · ${escapeHtml(riskResponse.modelVersion)}</p></div></div><div class="risk-assessment-grid">${riskCards}</div></section><div class="ai-grid" style="margin-top:18px">${rows.map(item => `<article class="card ai-card"><div class="ai-card-top"><div class="insight-icon ${item.tone}">${item.tone === 'amber' ? '⌁' : item.tone === 'blue' ? '◷' : '⟲'}</div><div class="ai-type">${escapeHtml(item.type)}</div><span class="confidence">${Math.round(item.confidence * 100)}% confidence</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.detail)}</p><div class="ai-meta"><span>Payment <b class="payment-id">${escapeHtml(item.payment)}</b></span><span>${escapeHtml(item.model)}</span></div><button class="button" data-action="ai-action" data-label="${escapeHtml(item.action)}">${escapeHtml(item.action)} &nbsp;↗</button></article>`).join('')}</div><div class="card panel insights-preview" style="margin-top:14px"><div class="panel-title">AI Gateway and model audit</div><div class="panel-subtitle">Versioned provider, model, feature schema, input references, output, confidence, actor, and timestamp are recorded. All current results use the local deterministic provider.</div>${auditResponse ? `<div class="card table-card" style="margin-top:12px"><table class="data-table"><thead><tr><th>Time</th><th>Payment</th><th>Actor</th><th>Provider / model</th><th>Output</th><th>Confidence</th></tr></thead><tbody>${auditRows || '<tr><td colspan="6">No model audit records yet.</td></tr>'}</tbody></table><div class="table-footer"><span>${auditResponse.total} recent audit records</span><span>Latest 12 shown · capped at 1,000 in memory</span></div></div>` : '<div class="empty-note">Model audit details are available to operations and compliance roles.</div>'}</div>`;
 }
 
+async function renderOperations() {
+  if (selectedActor().role !== 'Payment operations') {
+    roleRequiredPage('Payment operations', 'operations');
+    return;
+  }
+  const snapshot = await get('/api/operations/snapshot');
+  const queueTiles = snapshot.queues.map(queue => `<a class="queue-tile" href="#${queue.href}" data-page-link="${queue.href}"><span class="mini-arrow">↗</span><div class="queue-label">${escapeHtml(queue.label)}</div><div class="queue-count tone-${queue.tone}">${queue.count}</div></a>`).join('');
+  const events = snapshot.outbox.length ? snapshot.outbox.map(event => `<tr><td><strong>${escapeHtml(event.eventId)}</strong><small>${escapeHtml(event.eventType)} · v${event.eventVersion}</small></td><td>${escapeHtml(event.aggregateId)}</td><td><span class="status ${event.status === 'delivered' ? 'settled' : event.status === 'dead-letter' ? 'review' : 'pending'}">${escapeHtml(event.status)}</span></td><td>${event.attempts}${event.lastError ? `<small>${escapeHtml(event.lastError)}</small>` : ''}</td><td>${event.status === 'pending' ? `<button class="button compact-button" data-action="outbox-deliver" data-id="${escapeHtml(event.eventId)}">Simulate delivery</button><button class="button compact-button" data-action="outbox-fail" data-id="${escapeHtml(event.eventId)}">Simulate transient failure</button>` : '—'}</td></tr>`).join('') : '<tr><td colspan="5"><div class="table-empty"><strong>No outbox events</strong><span>Network dispatch and return events appear here.</span></div></td></tr>';
+  const openExceptions = snapshot.exceptions.filter(exception => exception.status === 'open');
+  const exceptionRows = openExceptions.slice(0, 6).map(exception => `<div class="ops-exception-row"><span class="status review">open</span><strong>${escapeHtml(exception.kind)}</strong><span>${escapeHtml(exception.exceptionId)}</span><span>${escapeHtml(exception.reason)}</span></div>`).join('') || '<div class="empty-note">No open reconciliation exceptions.</div>';
+  const reversalCount = snapshot.journals.filter(journal => journal.type === 'return-reversal').length;
+  pageContent.innerHTML = `${heading('Operations queues', 'Live workflow counts, outbox delivery status, reconciliation exceptions, and ledger activity.')}<div class="ai-disclaimer">Operational actions are recorded in the local simulation. Outbox delivery controls simulate relay outcomes and do not publish to a broker.</div><div class="queue-grid ops-queue-grid">${queueTiles}</div><section class="card table-card ops-panel"><div class="panel-head"><div><div class="panel-title">Event outbox</div><div class="panel-subtitle">${snapshot.outbox.length} events · ${snapshot.outbox.filter(event => event.status === 'pending').length} pending · ${snapshot.outbox.filter(event => event.status === 'dead-letter').length} dead letter</div></div></div><table class="data-table"><thead><tr><th>Event</th><th>Aggregate</th><th>Status</th><th>Attempts</th><th>Action</th></tr></thead><tbody>${events}</tbody></table></section><section class="card panel ops-panel"><div class="panel-head"><div><div class="panel-title">Reconciliation exceptions</div><div class="panel-subtitle">${openExceptions.length} open · investigating does not change match status</div></div><button class="panel-link" data-page-link="reconciliation">Open workbench →</button></div>${exceptionRows}</section><section class="ops-summary-grid"><article class="card panel"><div class="panel-title">Ledger activity</div><div class="ops-summary-value">${snapshot.journals.length}</div><div class="panel-subtitle">Posted settlement and reversal journals</div></article><article class="card panel"><div class="panel-title">Return reversals</div><div class="ops-summary-value">${reversalCount}</div><div class="panel-subtitle">Original settlement journals remain preserved</div></article><article class="card panel"><div class="panel-title">Snapshot time</div><div class="ops-summary-value ops-time">${escapeHtml(formatDateTime(snapshot.generatedAt))}</div><div class="panel-subtitle">In-memory local simulation</div></article></section>`;
+}
+
 async function renderReconciliation() {
   if (!['Payment operations', 'Compliance analyst'].includes(selectedActor().role)) {
     roleRequiredPage('Payment operations or Compliance analyst', 'reconciliation');
@@ -390,6 +404,7 @@ async function render() {
     else if (page === 'routing') await renderRoutingQueue();
     else if (page === 'reconciliation') await renderReconciliation();
     else if (page === 'ai-insights') await renderAI();
+    else if (page === 'operations') await renderOperations();
     else renderPlaceholder(page);
   } catch (error) {
     pageContent.innerHTML = `<div class="card page-panel error-state"><div class="panel-title">Workspace unavailable</div><p>${escapeHtml(error.message)}</p><button class="button" data-action="retry-page">Try again</button></div>`;
@@ -437,6 +452,13 @@ document.addEventListener('click', async event => {
     try {
       await post(`/api/reconciliation/statements/${encodeURIComponent(button.dataset.statementId)}/entries/${encodeURIComponent(button.dataset.entryId)}/confirm`, { journalId: button.dataset.journalId }, `reconcile:${crypto.randomUUID()}`);
       toast('Statement match confirmed and recorded.');
+      await render();
+    } catch (error) { toast(error.message); }
+  } else if (action === 'outbox-deliver' || action === 'outbox-fail') {
+    const outcome = action === 'outbox-deliver' ? 'delivered' : 'transient_failure';
+    try {
+      const event = await post(`/api/operations/outbox/${encodeURIComponent(button.dataset.id)}/attempt`, { outcome }, `outbox:${crypto.randomUUID()}`);
+      toast(`Outbox event ${event.status} after ${event.attempts} attempt${event.attempts === 1 ? '' : 's'}.`);
       await render();
     } catch (error) { toast(error.message); }
   } else if (action === 'save-exception-note') {
