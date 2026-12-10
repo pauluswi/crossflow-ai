@@ -1,0 +1,8 @@
+.git
+.idea
+node_modules
+coverage
+dist
+docs
+scripts
+*.iml

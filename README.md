@@ -65,6 +65,20 @@ The operations copilot accepts `POST /api/copilot/query` with a question and sel
 
 Run the dependency-free synthetic AI evaluation suite with `npm run evaluate:ai`. It reports JSON cases for anomaly signals, route eligibility/objective ranking, reconciliation suggestion ordering, copilot source grounding and role filtering, and AI audit metadata. The runner exits nonzero if a case fails. It evaluates deterministic local components only; it does not call an external model or measure production model quality.
 
+## Container and Kubernetes demo
+
+Build and load the local image into your Kubernetes runtime, then install the Helm chart:
+
+```sh
+docker build -t crossflow-ai:0.1.0 .
+# For a kind cluster, import the locally built image:
+kind load docker-image crossflow-ai:0.1.0
+helm upgrade --install crossflow-ai ./helm/crossflow-ai --set image.repository=crossflow-ai --set image.tag=0.1.0
+kubectl port-forward service/crossflow-ai 4173:80
+```
+
+Open <http://127.0.0.1:4173>. The chart uses one pod, a ClusterIP service, health probes, a non-root user, and a read-only container filesystem. It rejects `replicaCount` values other than 1 because all demo records are in process memory; restarting or replacing the pod resets them. Ingress is disabled by default. The demo role selector and `X-Demo-Actor` header are not authentication: keep this deployment inside a trusted local environment and do not expose it to the public internet. This chart is a portfolio demonstration, not a production financial deployment.
+
 ## Project structure
 
 ```text
