@@ -11,6 +11,12 @@ CrossFlow AI is a portfolio project that demonstrates how an institutional cross
 
 The project emphasizes a clear operations experience, deterministic payment rules, and explainable AI decision support. Its dashboard, payment workbench, and AI insights use synthetic seeded data and local mocks. AI recommendations are advisory; they do not approve or execute payments. This is a local simulation only: it does not move funds or connect to payment networks.
 
+## Screenshots
+
+![CrossFlow AI operations dashboard](docs/screenshots/overview.png)
+
+See the [Payments workbench](docs/screenshots/payments.png) and [AI insights](docs/screenshots/ai-insights.png) screenshots in the portfolio overview.
+
 ## Run locally
 
 Requirements: Node.js 20 or newer. No package installation or external services are needed.

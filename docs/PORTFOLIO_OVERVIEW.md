@@ -24,6 +24,22 @@ The project demonstrates orchestration and operational controls. It does not mov
 
 See [DEMO_GUIDE.md](DEMO_GUIDE.md) for the full presenter sequence and optional timeout, screening, and maker-checker scenarios.
 
+## Product screenshots
+
+Captured from the running local application with synthetic seed data. All figures and payment records shown are simulated.
+
+### Operations dashboard
+
+![CrossFlow AI operations dashboard with payment, corridor, and queue summaries](screenshots/overview.png)
+
+### Payment workbench
+
+![CrossFlow AI payment workbench with synthetic cross-border instructions and workflow statuses](screenshots/payments.png)
+
+### AI insights
+
+![CrossFlow AI explainable synthetic anomaly assessments and advisory insights](screenshots/ai-insights.png)
+
 ## Technology and local commands
 
 - Node.js 20+ and browser-native HTML, CSS, and JavaScript; no application dependencies.
