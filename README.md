@@ -11,6 +11,20 @@ CrossFlow AI is a portfolio project that demonstrates how an institutional cross
 
 The project emphasizes a clear operations experience, deterministic payment rules, and explainable AI decision support. Its dashboard, payment workbench, and AI insights use synthetic seeded data and local mocks. AI recommendations are advisory; they do not approve or execute payments. This is a local simulation only: it does not move funds or connect to payment networks.
 
+## Business objective and benefits
+
+**Objective:** Demonstrate how a financial institution could coordinate cross-border payment operations in one traceable workflow—from initiation and human review through routing, simulated settlement, reconciliation, and returns—while keeping financial controls and decisions with authorized people.
+
+**Benefits demonstrated by the showcase:**
+
+- **Operational visibility:** bring payment status, approval and screening queues, settlement records, exceptions, and outbox events into a shared operations view.
+- **Controlled processing:** apply maker-checker separation, compliance dispositions, deterministic route eligibility, idempotent commands, and explicit human confirmation for reconciliation.
+- **More explainable decisions:** show route cost, time, and FX trade-offs; surface anomaly signals; and rank reconciliation candidates with evidence that an operator can review.
+- **Faster investigation workflows:** give operations staff timeout references, investigation cases, exception notes, role-filtered copilot answers, and source citations in the same workflow.
+- **Stronger financial traceability:** preserve balanced settlement journals and append reversals for returns, with actors and reasons recorded in payment and AI audit histories.
+
+These are intended business benefits illustrated with synthetic data and deterministic local providers; the showcase does not measure or claim real-world cost, speed, or risk improvements.
+
 ## Screenshots
 
 ![CrossFlow AI operations dashboard](docs/screenshots/overview.png)
