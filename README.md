@@ -71,6 +71,8 @@ The operations copilot accepts `POST /api/copilot/query` with a question and sel
 
 Run the dependency-free synthetic AI evaluation suite with `npm run evaluate:ai`. It reports JSON cases for anomaly signals, route eligibility/objective ranking, reconciliation suggestion ordering, copilot source grounding and role filtering, and AI audit metadata. The runner exits nonzero if a case fails. It evaluates deterministic local components only; it does not call an external model or measure production model quality.
 
+Run `npm test` for dependency-free API workflow coverage of the showcased payment lifecycle, authorization controls, ambiguous timeouts, and idempotency behavior.
+
 Run `npm run security:check` for the dependency-free HTTP security checks. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for current controls, residual risks, and requirements before any production use.
 
 Run `npm run report:perf` to measure local handler latency and resilience cases and regenerate [docs/PERFORMANCE_RESILIENCE_REPORT.md](docs/PERFORMANCE_RESILIENCE_REPORT.md). Measurements use in-process handler calls and do not represent network, Kubernetes, or production throughput.

@@ -44,6 +44,7 @@ Captured from the running local application with synthetic seed data. All figure
 
 - Node.js 20+ and browser-native HTML, CSS, and JavaScript; no application dependencies.
 - `./demo.sh` runs the local simulation.
+- `npm test` runs dependency-free API workflow tests for the showcased payment lifecycle and control paths.
 - `npm run evaluate:ai` runs deterministic synthetic AI evaluations.
 - `npm run security:check` exercises local authorization and input/security boundaries.
 - `npm run report:perf` regenerates the in-process performance and resilience report.

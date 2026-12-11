@@ -319,9 +319,11 @@ export class PaymentService {
   }
 
   dispatch(paymentId, scenarioKey, actorId) {
+    const existingPayment = this.store.listPayments().find(candidate => candidate.id === paymentId);
+    if (!existingPayment) throw ApiError.notFound(`Payment ${paymentId} was not found.`);
+    if (existingPayment.networkInstruction) throw ApiError.conflict(API_ERROR_CODES.NETWORK_ALREADY_DISPATCHED, 'This payment already has a simulator instruction. Do not resubmit it.');
     const payment = this.assertReadyForRouting(paymentId);
     if (!payment.routeSelection) throw ApiError.conflict(API_ERROR_CODES.ROUTE_SELECTION_REQUIRED, 'Select an eligible route before dispatching the payment.');
-    if (payment.networkInstruction) throw ApiError.conflict(API_ERROR_CODES.NETWORK_ALREADY_DISPATCHED, 'This payment already has a simulator instruction. Do not resubmit it.');
     const now = new Date();
     const networkInstruction = this.networkSimulator.dispatch(payment, scenarioKey, now);
     let updated = this.store.updatePayment(paymentId, {
