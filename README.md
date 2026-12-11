@@ -108,4 +108,4 @@ The profile menu switches among synthetic maker, checker, compliance analyst, an
 
 ## Architecture and requirements
 
-See [docs/arc42.md](docs/arc42.md), [docs/REQUIREMENT.md](docs/REQUIREMENT.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). AI examples are mock recommendations; they do not change payment state. All content is synthetic.
+See [docs/ARCHITECTURE_CURRENT.md](docs/ARCHITECTURE_CURRENT.md), [docs/arc42.md](docs/arc42.md), [docs/REQUIREMENT.md](docs/REQUIREMENT.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md), and [docs/PORTFOLIO_OVERVIEW.md](docs/PORTFOLIO_OVERVIEW.md). AI examples are mock recommendations; they do not change payment state. All content is synthetic.
