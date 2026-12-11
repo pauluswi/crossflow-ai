@@ -416,6 +416,7 @@ async function routeApi(request, response, url) {
   }
   if (url.pathname === '/api/ai/risk-assessments/refresh' && request.method === 'POST') {
     const actor = demoActor(request);
+    requireRole(actor, ['operations', 'compliance']);
     const key = requireIdempotencyKey(request);
     const body = await readJsonBody(request);
     const fingerprint = stableStringify({ actorId: actor.id, body });
@@ -436,6 +437,7 @@ async function routeApi(request, response, url) {
     return sendJson(response, 200, result);
   }
   if (url.pathname === '/api/demo/reset' && request.method === 'POST') {
+    requireRole(demoActor(request), ['operations']);
     memoryStore.reset();
     return sendJson(response, 200, { ok: true, dashboard: analyticsService.dashboard() });
   }
