@@ -70,6 +70,56 @@ The showcase demonstrates explainable, human-supervised AI patterns around payme
 - **AI Gateway audit trail:** local advisory results record the request and actor, use case, provider/model/version, schema metadata, input references, output, confidence, and timestamp. Operations and compliance roles can inspect recent records at `GET /api/ai/audit`; the in-memory log is capped at 1,000 entries and resets with the demo.
 - **Evaluation suite:** run `npm run evaluate:ai` for deterministic checks of anomaly signals, route eligibility and ranking, reconciliation ordering, copilot grounding and role filtering, and audit metadata. These checks do not measure external model quality.
 
+### AI architecture
+
+The AI Gateway connects local advisory components to the UI and records their results. Payment controls stay in the normal application services, where a human must explicitly approve or act on recommendations.
+
+```mermaid
+flowchart LR
+    User[Demo user] --> UI[Browser UI]
+    UI --> API[Node.js HTTP API]
+    API -->|advisory request| Gateway[AI Gateway]
+
+    subgraph Advisory[Deterministic local AI capabilities]
+      Risk[Versioned anomaly scorer]
+      Insights[Seeded advisory insights]
+      RouteAdvisor[Multi-objective route adviser]
+      ReconAdvisor[Reconciliation evidence ranker]
+      Copilot[Role-filtered read-only copilot]
+    end
+
+    Gateway -->|invoke| Risk
+    Gateway -->|invoke| Insights
+    Gateway -->|invoke with eligible candidates| RouteAdvisor
+    Gateway -->|invoke with statement evidence| ReconAdvisor
+    Gateway -->|invoke with role and question| Copilot
+    Risk -->|assessment| Gateway
+    Insights -->|advisory cards| Gateway
+    RouteAdvisor -->|ranked routes| Gateway
+    ReconAdvisor -->|ranked matches| Gateway
+    Copilot -->|facts, inference, citations| Gateway
+
+    API -->|check eligible routes| Policy[Deterministic route policy]
+    Policy -->|route candidates| API
+    API -->|build exact match candidates| Reconciliation[Reconciliation service]
+    Reconciliation -->|statement and journal evidence| API
+    Store[(In-memory payment data)] -->|synthetic payment features| Risk
+    Store --> Insights
+    Store -->|role-filtered records and timelines| Copilot
+    Runbooks[Approved local runbooks] --> Copilot
+
+    Gateway --> Audit[(In-memory AI audit log)]
+    Gateway -->|advisory results and citations| API
+    API --> UI
+
+    UI -->|explicit human decision| API
+    API --> Action[Payment and operations services]
+    Action --> Controls[Approval, screening, route, and reconciliation controls]
+    Controls --> Store
+```
+
+The arrows from the Gateway carry recommendations and evidence back to the application. They do not invoke payment-changing commands; role-checked services process any user decision separately.
+
 Run `npm test` for dependency-free API workflow coverage of the showcased payment lifecycle, authorization controls, ambiguous timeouts, and idempotency behavior.
 
 Run `npm run security:check` for the dependency-free HTTP security checks. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for current controls, residual risks, and requirements before any production use.
