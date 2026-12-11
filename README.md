@@ -65,6 +65,8 @@ The operations copilot accepts `POST /api/copilot/query` with a question and sel
 
 Run the dependency-free synthetic AI evaluation suite with `npm run evaluate:ai`. It reports JSON cases for anomaly signals, route eligibility/objective ranking, reconciliation suggestion ordering, copilot source grounding and role filtering, and AI audit metadata. The runner exits nonzero if a case fails. It evaluates deterministic local components only; it does not call an external model or measure production model quality.
 
+Run `npm run security:check` for the dependency-free HTTP security checks. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for current controls, residual risks, and requirements before any production use.
+
 ## Container and Kubernetes demo
 
 Build and load the local image into your Kubernetes runtime, then install the Helm chart:
@@ -104,4 +106,4 @@ The profile menu switches among synthetic maker, checker, compliance analyst, an
 
 ## Architecture and requirements
 
-See [docs/arc42.md](docs/arc42.md) and [docs/REQUIREMENT.md](docs/REQUIREMENT.md). AI examples are mock recommendations; they do not change payment state. All content is synthetic.
+See [docs/arc42.md](docs/arc42.md), [docs/REQUIREMENT.md](docs/REQUIREMENT.md), and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). AI examples are mock recommendations; they do not change payment state. All content is synthetic.

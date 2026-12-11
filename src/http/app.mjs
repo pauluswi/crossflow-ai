@@ -25,6 +25,13 @@ const mimeTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
 };
+const SECURITY_HEADERS = Object.freeze({
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+});
+const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 
 const paymentService = new PaymentService();
 const analyticsService = new AnalyticsService();
@@ -77,6 +84,7 @@ function sendJson(response, status, body) {
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...SECURITY_HEADERS,
   });
   response.end(JSON.stringify(body));
 }
@@ -126,11 +134,13 @@ async function serveStatic(pathname, response) {
     response.writeHead(200, {
       'content-type': mimeTypes[extname(target)] || 'application/octet-stream',
       'cache-control': 'no-store',
+      ...SECURITY_HEADERS,
+      'content-security-policy': CONTENT_SECURITY_POLICY,
     });
     response.end(content);
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'EISDIR') {
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
       response.end('Not found');
       return;
     }
@@ -476,7 +486,7 @@ export function createApp() {
       if (request.url?.startsWith('/api/')) {
         sendJson(response, status, toErrorBody(error, requestId));
       } else {
-        response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+        response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, 'content-security-policy': CONTENT_SECURITY_POLICY });
         response.end(known ? error.message : 'Internal server error');
       }
     }

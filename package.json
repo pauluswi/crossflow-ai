@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "evaluate:ai": "node scripts/evaluate-ai.mjs"
+    "evaluate:ai": "node scripts/evaluate-ai.mjs",
+    "security:check": "node scripts/security-checks.mjs"
   }
 }
