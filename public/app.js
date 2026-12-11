@@ -1,6 +1,6 @@
 const pageContent = document.querySelector('#page-content');
 const navLinks = [...document.querySelectorAll('[data-page]')];
-const pageNames = { overview: 'Overview', payments: 'Payments', approvals: 'Approvals', compliance: 'Compliance', routing: 'FX & routing', reconciliation: 'Reconciliation', operations: 'Operations cases', 'ai-insights': 'AI insights', copilot: 'Operations copilot', administration: 'Administration' };
+const pageNames = { overview: 'Overview', payments: 'Payments', approvals: 'Approvals', compliance: 'Compliance', routing: 'FX & routing', reconciliation: 'Reconciliation', operations: 'Operations cases', 'ai-insights': 'AI insights', copilot: 'Operations copilot' };
 const paymentStatuses = ['Draft', 'Submitted', 'Ready for routing', 'Approval required', 'Screening review', 'Rejected', 'Settled', 'Network pending', 'Reconciliation', 'Returned'];
 const corridors = ['ID → EU', 'EU → ID', 'ID → SG', 'SG → ID'];
 const demoActors = {
@@ -377,11 +377,8 @@ async function renderReconciliation() {
   pageContent.innerHTML = `${heading('Reconciliation', 'Import synthetic statement entries, review deterministic and AI match evidence, and confirm matches as an authorized analyst.', '<button class="button primary" data-action="generate-statement">Generate simulator statement</button>')}<div class="ai-disclaimer">Exact currency and amount rules establish candidates. The AI advisor ranks candidates with confidence and reference/date reasons; a human must confirm every match.</div><div class="card table-card"><table class="data-table"><thead><tr><th>Statement</th><th>Entry / reference</th><th>Amount</th><th>Value date</th><th>Match review</th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${entries.length} statement entr${entries.length === 1 ? 'y' : 'ies'} · ${statements.length} imported statement${statements.length === 1 ? '' : 's'}</span><span>Suggestion model ${escapeHtml(suggestionResult.modelVersion)} · advisory only</span></div></div><section class="reconciliation-exceptions"><div class="section-heading"><div><h2>Exception workbench</h2><p>${exceptionResult.open} open · ${exceptionResult.resolved} resolved</p></div></div>${exceptionRows}</section>`;
 }
 
-function renderPlaceholder(page) {
-  const descriptions = { approvals: 'Review maker-checker tasks and record approval evidence.', compliance: 'Investigate screening alerts and capture analyst dispositions.', routing: 'Compare eligible simulated routes, fees, FX impact, and estimated settlement time.', reconciliation: 'Review statement entries, proposed matches, and outstanding exceptions.', operations: 'Work operational queues, cases, assignments, and payment audit history.', copilot: 'Ask read-only questions about the local payment simulation.', administration: 'Manage demo roles, corridor settings, and simulator scenarios.' };
-  const title = pageNames[page] || 'Operations';
-  const content = page === 'copilot' ? '<div class="card panel copilot-panel"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Read-only retrieval over payment timelines and approved local runbooks. Results are filtered by your selected demo role.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" maxlength="1000" placeholder="Ask why a payment is delayed…"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Ask about an authorized payment or an operations procedure. The response will separate facts from inference and cite its sources.</div></div>' : `<div class="card page-panel"><div class="panel-title">${escapeHtml(title)} workbench</div><div class="panel-subtitle">${escapeHtml(descriptions[page] || 'Manage local simulation settings.')}</div><div class="empty-note">This workbench is part of the next development slice.<br><br><span class="simulation-tag">LOCAL SIMULATION</span></div></div>`;
-  pageContent.innerHTML = `${heading(title, descriptions[page] || 'Manage payment operations in the local simulation.')} ${content}`;
+function renderCopilot() {
+  pageContent.innerHTML = `${heading('Operations copilot', 'Ask read-only questions about authorized payment activity and local operating procedures.')}<div class="card panel copilot-panel"><div class="panel-title">Operations copilot</div><div class="panel-subtitle">Answers separate retrieved facts from inference and include citations. Results respect the selected demo role.</div><div class="payment-tools" style="margin-top:18px"><input class="select-control" style="flex:1" id="copilot-question" maxlength="1000" placeholder="Ask why a payment is delayed…" aria-label="Question for operations copilot"><button class="button primary" data-action="copilot-query">Ask copilot</button></div><div id="copilot-answer" class="empty-note">Ask about an authorized payment or an operations procedure. The response will separate facts from inference and cite its sources.</div></div>`;
 }
 
 async function render() {
@@ -406,7 +403,8 @@ async function render() {
     else if (page === 'reconciliation') await renderReconciliation();
     else if (page === 'ai-insights') await renderAI();
     else if (page === 'operations') await renderOperations();
-    else renderPlaceholder(page);
+    else if (page === 'copilot') renderCopilot();
+    else pageContent.innerHTML = `${heading('Page unavailable', 'This destination is not part of the local showcase.')}<div class="card page-panel"><div class="empty-note">Choose a workspace from the navigation to continue.</div><button class="button primary" data-page-link="overview">Return to overview</button></div>`;
   } catch (error) {
     pageContent.innerHTML = `<div class="card page-panel error-state"><div class="panel-title">Workspace unavailable</div><p>${escapeHtml(error.message)}</p><button class="button" data-action="retry-page">Try again</button></div>`;
   }
