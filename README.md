@@ -67,6 +67,8 @@ Run the dependency-free synthetic AI evaluation suite with `npm run evaluate:ai`
 
 Run `npm run security:check` for the dependency-free HTTP security checks. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for current controls, residual risks, and requirements before any production use.
 
+Run `npm run report:perf` to measure local handler latency and resilience cases and regenerate [docs/PERFORMANCE_RESILIENCE_REPORT.md](docs/PERFORMANCE_RESILIENCE_REPORT.md). Measurements use in-process handler calls and do not represent network, Kubernetes, or production throughput.
+
 ## Container and Kubernetes demo
 
 Build and load the local image into your Kubernetes runtime, then install the Helm chart:
